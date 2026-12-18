@@ -21,7 +21,7 @@ def night(feels_by_hour, wind_by_hour=None):
 @pytest.fixture(scope="module")
 def planned():
     ev = sample.sample_event()
-    hours = night({19: 14.6, 20: 13.1, 21: 11.5, 22: 9.8, 23: 6.0, 24: 5.8})
+    hours = night({19: 14.6, 20: 13.1, 21: 11.5, 22: 9.8, 23: 3.5, 24: 3.3})  # 23: brutal, so someone is always hit
     ev = watch.plan_for(ev, hours, 21)
     plan = solver.solve(ev, time_limit=8, workers=4)
     return ev, hours, plan["assignment"]
@@ -39,7 +39,7 @@ def test_watch_reseats_when_elders_lose_their_cozy_table(planned):
     res = watch.check(ev, hours, 23, assignment)
     assert res["reasons"][0]["kind"] == "colder"
     assert res["changed"] and res["impact"]
-    assert res["event"]["venue"]["ambientC"] == 6.0
+    assert res["event"]["venue"]["ambientC"] == 3.5
     assert res["fog"]["visibilityM"] == 60
 
 
