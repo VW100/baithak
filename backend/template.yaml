@@ -56,6 +56,10 @@ Resources:
       Environment:
         Variables:
           STATE_MACHINE_ARN: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline
+          WATCH_FN_ARN: !GetAtt WatchFunction.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt WatchSchedulerRole.Arn
+          ALERTS_TOPIC_ARN: !Ref AlertsTopic
+          APP_URL: https://baithak-dfbi9s.amplify.app
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref Table }
         - Statement:
@@ -68,6 +72,15 @@ Resources:
             - Effect: Allow
               Action: [bedrock:InvokeModel, bedrock:Converse]
               Resource: "*"
+            - Effect: Allow
+              Action: [scheduler:CreateSchedule, scheduler:UpdateSchedule, scheduler:DeleteSchedule, scheduler:GetSchedule]
+              Resource: !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/baithak-watch-*
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt WatchSchedulerRole.Arn
+            - Effect: Allow
+              Action: [sns:Subscribe, sns:Publish]
+              Resource: !Ref AlertsTopic
       Events:
         Proxy:
           Type: HttpApi
@@ -103,6 +116,50 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /events/{id}/ask
             Method: POST
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Baithak Night Watch
+
+  WatchFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/core/
+      Handler: handlers.watchjob.handler
+      Description: Night Watch hourly check (EventBridge Scheduler target)
+      Timeout: 60
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline
+          ALERTS_TOPIC_ARN: !Ref AlertsTopic
+          APP_URL: https://baithak-dfbi9s.amplify.app
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertsTopic.TopicName }
+        - Statement:
+            - Effect: Allow
+              Action: [states:StartExecution]
+              Resource: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline
+
+  WatchSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition: { StringEquals: { aws:SourceAccount: !Ref AWS::AccountId } }
+      Policies:
+        - PolicyName: invoke-night-watch
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt WatchFunction.Arn
 
   PipelineFunction:
     Type: AWS::Serverless::Function

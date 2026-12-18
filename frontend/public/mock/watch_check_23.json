@@ -1,0 +1,85 @@
+{
+ "changed": true,
+ "reasons": [
+  {
+   "kind": "colder",
+   "text": "It will feel 2.9°C colder than planned (8.6°C outside by 11 pm)."
+  }
+ ],
+ "impact": [
+  {
+   "kind": "cold",
+   "table": "T08",
+   "guests": [
+    "Baby Rudra Ahuja"
+   ],
+   "text": "Table 8 drops from 18.3°C to 15.4°C: Baby Rudra Ahuja would feel the cold."
+  },
+  {
+   "kind": "cold",
+   "table": "T30",
+   "guests": [
+    "Kailash Mehta",
+    "Shakuntala Mehta"
+   ],
+   "text": "Table 30 drops from 19.3°C to 16.4°C: Kailash Mehta, Shakuntala Mehta would feel the cold."
+  },
+  {
+   "kind": "cold",
+   "table": "T37",
+   "guests": [
+    "Savitri Srivastava",
+    "Baby Kiaan Srivastava"
+   ],
+   "text": "Table 37 drops from 19.4°C to 16.5°C: Savitri Srivastava, Baby Kiaan Srivastava would feel the cold."
+  }
+ ],
+ "hour": 23,
+ "conditions": {
+  "hour": 23,
+  "time": "2026-12-23T23:00",
+  "ambientC": 8.6,
+  "wind": {
+   "fromDeg": 140,
+   "kmh": 2.8,
+   "label": "light south-easterly"
+  },
+  "visibilityM": 60
+ },
+ "planned": {
+  "hour": 21,
+  "time": "2026-12-23T21:00",
+  "ambientC": 11.5,
+  "wind": {
+   "fromDeg": 101,
+   "kmh": 1.8,
+   "label": "light easterly"
+  },
+  "visibilityM": 1160
+ },
+ "fog": {
+  "hour": 23,
+  "visibilityM": 60,
+  "text": "Fog from about 11 pm (visibility 60 m). Guests driving home late should leave early or stay over."
+ },
+ "summary": "11 pm check: It will feel 2.9°C colder than planned (8.6°C outside by 11 pm). 5 guests affected, re-seating them.",
+ "jobId": "job-093219-417dce75",
+ "log": [
+  {
+   "at": "2026-12-18T15:02+05:30",
+   "source": "manual check",
+   "hour": 22,
+   "changed": false,
+   "jobId": null,
+   "text": "10 pm: feels like 9.8°C, wind light south-easterly. The plan still holds."
+  },
+  {
+   "at": "2026-12-18T15:02+05:30",
+   "source": "manual check",
+   "hour": 23,
+   "changed": true,
+   "jobId": "job-093219-417dce75",
+   "text": "11 pm check: It will feel 2.9°C colder than planned (8.6°C outside by 11 pm). 5 guests affected, re-seating them."
+  }
+ ]
+}

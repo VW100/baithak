@@ -12,7 +12,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
-from baithak import changes, nova, scoring, service, store
+from baithak import changes, nightwatch, nova, scoring, service, store
 
 sfn = boto3.client("stepfunctions")
 SM_ARN = os.environ.get("STATE_MACHINE_ARN", "")
@@ -52,7 +52,9 @@ def _load(eid: str) -> tuple[dict, int]:
 
 def _view(eid: str) -> dict:
     ev, latest = _load(eid)
-    return service.view(ev, store.get_plan(eid, latest))
+    v = service.view(ev, store.get_plan(eid, latest))
+    v["watch"] = nightwatch.public_state(store.get_watch(eid))
+    return v
 
 
 ROUTES: list[tuple[str, re.Pattern, str]] = [
@@ -66,6 +68,10 @@ ROUTES: list[tuple[str, re.Pattern, str]] = [
     ("GET", re.compile(r"^/jobs/(job-[0-9a-z-]{6,40})$"), "job"),
     ("POST", re.compile(r"^/ai/rule$"), "ai_rule"),
     ("POST", re.compile(r"^/ai/guests$"), "ai_guests"),
+    ("GET", re.compile(r"^/events/(ev_[0-9a-f]{8})/weather$"), "weather"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/weather/plan$"), "weather_plan"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/watch$"), "watch"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/watch/check$"), "watch_check"),
     ("GET", re.compile(r"^/health$"), "health"),
 ]
 
@@ -242,3 +248,52 @@ def r_ai_guests(event):
     if not text or len(text) > 12000:
         raise HttpError(400, "Paste up to 12,000 characters")
     return resp(200, nova.parse_guests(text))
+
+
+# --- Night Watch -------------------------------------------------------------------------
+
+def _hour(b: dict) -> int | None:
+    h = b.get("hour")
+    if h is None:
+        return None
+    if not isinstance(h, int) or not 12 <= h <= 30:
+        raise HttpError(400, "hour must be 12..30 (1 am = 25)")
+    return h
+
+
+def r_weather(event, eid):
+    ev, _ = _load(eid)
+    out = nightwatch.forecast_view(ev)
+    out["watch"] = nightwatch.public_state(store.get_watch(eid))
+    return resp(200, out)
+
+
+def r_weather_plan(event, eid):
+    ev, _ = _load(eid)
+    hour = _hour(_body(event))
+    if hour is None:
+        raise HttpError(400, "Which hour should the plan assume?")
+    try:
+        nightwatch.plan_for_hour(ev, hour)
+    except ValueError as e:
+        raise HttpError(400, str(e))
+    return resp(200, _view(eid))
+
+
+def r_watch(event, eid):
+    b = _body(event)
+    try:
+        st = nightwatch.toggle(eid, bool(b.get("enabled")), b.get("email"))
+    except ValueError as e:
+        raise HttpError(400, str(e))
+    return resp(200, nightwatch.public_state(st))
+
+
+def r_watch_check(event, eid):
+    b = _body(event)
+    _load(eid)
+    try:
+        res = nightwatch.run(eid, _hour(b), "manual check")
+    except ValueError as e:
+        raise HttpError(400, str(e))
+    return resp(200, res)

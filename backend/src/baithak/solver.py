@@ -31,6 +31,7 @@ W_SOFT_APART = 2500
 W_SIDE = 60
 W_STAY = 1000
 W_COZY = 350   # per elder/infant at a cozy (>=17C) table: matches what the host sees
+W_COZY_REPAIR = 5000  # during a repair, keeping an elder/baby cozy beats leaving a family of adults put
 W_CHILL = 2500  # per elder/infant at a chilly (<14C) table: worth moving a family of 2-3 adults
 
 
@@ -126,7 +127,7 @@ def _build(c: M.Compiled, baseline: dict[str, str] | None, diagnose: bool, warm_
                     if met["band"] == "chilly":
                         coef -= W_CHILL * u.vulnerable
                     elif met["band"] == "cozy":
-                        coef += W_COZY * u.vulnerable
+                        coef += (W_COZY_REPAIR if baseline else W_COZY) * u.vulnerable
                 if pol.get("quietForHearing", True) and u.hearing:
                     coef -= W_HEARING * u.hearing * round(100 * met["noise"])
                 if pol.get("kidsAwayFromFire", True) and u.kids:

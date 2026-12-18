@@ -65,3 +65,16 @@ type Scenario = { id:string; title:string; detail:string; add?|update?|remove?: 
 | `POST /events/{id}/ask` | `{message, history?:{role:'user'\|'assistant', text}[]}` | `{reply:string, actions:{type:string, detail:string}[], jobId?:string}` (Strands agent "Ask Baithak") |
 
 Pipeline step names (in order): `Check feasibility`, `Optimise seating`, `Score & explain`, `Write host summary`, `Publish plan`.
+
+## Night Watch (live forecast + hourly checks on the wedding night)
+
+Event docs now carry `weather: {date, startHour, endHour, planHour, planned, hours, fog, fetchedAt?, error?}` and `venue.location: {lat, lon, place}`. Hours use a "night clock": 23 = 11 pm, 24 = midnight, 25 = 1 am. `planned` is the condition the seating assumes: `{hour, time, ambientC (apparent temp), wind:{fromDeg, kmh, label}, visibilityM}`. `GET /events/{id}` also returns `watch: {enabled, schedule:{name,from,to,every}|null, alertsTo, alertsNote, log:[{at, source, hour, changed, jobId, text}]}`.
+
+| Method & path | Body | Returns |
+|---|---|---|
+| `GET /events/{id}/weather` | | `{location, date, startHour, endHour, planned, hours:[{time, hour, tempC, feelsC, windKmh, windFromDeg, visibilityM}], fog:{hour, visibilityM, text}\|null, watch, error?}` (live Open-Meteo forecast, 5 pm to 2 am) |
+| `POST /events/{id}/weather/plan` | `{hour}` | same as GET event. The venue now assumes that hour's feels-like temperature and wind (event version bumps, so the plan goes stale) |
+| `POST /events/{id}/watch` | `{enabled, email?}` | watch state. Enabling creates an EventBridge Scheduler schedule (hourly, 2 h before start until 2 am) and optionally subscribes the email to SNS alerts (the recipient must confirm) |
+| `POST /events/{id}/watch/check` | `{hour?}` | `{changed, hour, reasons:[{kind,text}], impact:[{kind:'cold'\|'smoke', table, guests:[names], text}], conditions, planned, fog, summary?\|text?, jobId:string\|null, log}`. With `changed`, a minimal-move re-seat has started: poll `/jobs/{jobId}` like any solve. |
+
+Examples: `frontend/public/mock/weather.json`, `watch_check_22.json` (holds), `watch_check_23.json` (re-seats), `event_after_night_watch.json`.

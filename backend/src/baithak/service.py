@@ -6,7 +6,7 @@ import secrets
 from typing import Any
 
 from . import model as M
-from . import sample, scoring
+from . import sample, scoring, watch, weather
 from . import venue as V
 
 
@@ -18,9 +18,26 @@ def new_event_id() -> str:
     return "ev_" + secrets.token_hex(4)
 
 
-def event_from_sample() -> dict[str, Any]:
+def event_from_sample(with_forecast: bool = True) -> dict[str, Any]:
     ev = sample.sample_event()
     ev.update({"id": new_event_id(), "version": 1, "createdAt": now_iso(), "isSample": True})
+    if with_forecast:
+        ev = with_weather(ev)
+    return ev
+
+
+def with_weather(ev: dict[str, Any]) -> dict[str, Any]:
+    """Plan for the real forecast at the dinner hour; keep the defaults if the forecast is unavailable."""
+    w = ev.get("weather") or {}
+    loc = ev["venue"].get("location")
+    if not loc or not w.get("date"):
+        return ev
+    try:
+        hours = weather.fetch_night(loc["lat"], loc["lon"], w["date"])
+        ev = watch.plan_for(ev, hours, w.get("planHour", 21))
+        ev["weather"]["fetchedAt"] = now_iso()
+    except Exception as e:  # noqa: BLE001 - offline / API down: the venue defaults still work
+        ev.setdefault("weather", {})["error"] = f"Forecast unavailable ({type(e).__name__})"
     return ev
 
 
@@ -99,7 +116,8 @@ def make_plan(ev: dict[str, Any], result: dict[str, Any], *, version: int, mode:
 
 
 def public_event(ev: dict[str, Any]) -> dict[str, Any]:
-    keys = ("id", "name", "subtitle", "venue", "households", "guests", "rules", "policies", "version", "isSample")
+    keys = ("id", "name", "subtitle", "venue", "households", "guests", "rules", "policies", "version", "isSample",
+            "weather")
     return {k: ev.get(k) for k in keys}
 
 

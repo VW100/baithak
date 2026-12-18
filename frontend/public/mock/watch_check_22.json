@@ -1,0 +1,54 @@
+{
+ "changed": false,
+ "reasons": [],
+ "impact": [
+  {
+   "kind": "cold",
+   "table": "T08",
+   "guests": [
+    "Baby Rudra Ahuja"
+   ],
+   "text": "Table 8 drops from 18.3°C to 16.6°C: Baby Rudra Ahuja would feel the cold."
+  }
+ ],
+ "hour": 22,
+ "conditions": {
+  "hour": 22,
+  "time": "2026-12-23T22:00",
+  "ambientC": 9.8,
+  "wind": {
+   "fromDeg": 132,
+   "kmh": 2.4,
+   "label": "light south-easterly"
+  },
+  "visibilityM": 600
+ },
+ "planned": {
+  "hour": 21,
+  "time": "2026-12-23T21:00",
+  "ambientC": 11.5,
+  "wind": {
+   "fromDeg": 101,
+   "kmh": 1.8,
+   "label": "light easterly"
+  },
+  "visibilityM": 1160
+ },
+ "fog": {
+  "hour": 23,
+  "visibilityM": 60,
+  "text": "Fog from about 11 pm (visibility 60 m). Guests driving home late should leave early or stay over."
+ },
+ "text": "10 pm: feels like 9.8°C, wind light south-easterly. The plan still holds.",
+ "jobId": null,
+ "log": [
+  {
+   "at": "2026-12-18T15:02+05:30",
+   "source": "manual check",
+   "hour": 22,
+   "changed": false,
+   "jobId": null,
+   "text": "10 pm: feels like 9.8°C, wind light south-easterly. The plan still holds."
+  }
+ ]
+}

@@ -48,7 +48,9 @@ def _wind_offset(venue: dict) -> tuple[float, float]:
     rad = math.radians(float(wind.get("fromDeg", 0)))
     # direction the wind blows *towards*
     tx, ty_north = -math.sin(rad), -math.cos(rad)
-    shift = min(4.0, 0.35 * kmh)
+    if kmh < 1.0:  # calm: smoke rises more or less straight up
+        return 0.0, 0.0
+    shift = min(5.0, 1.5 + 0.4 * kmh)
     return tx * shift, -ty_north * shift
 
 

@@ -94,3 +94,15 @@ def put_draft(eid: str, job: str, data: dict[str, Any]) -> None:
 def get_draft(eid: str, job: str) -> dict[str, Any] | None:
     it = table().get_item(Key={"PK": _pk(eid), "SK": f"DRAFT#{job}"}).get("Item")
     return json.loads(it["doc"]) if it else None
+
+
+# --- Night Watch state (separate item so log entries don't bump the event version) ---
+
+def get_watch(eid: str) -> dict[str, Any]:
+    it = table().get_item(Key={"PK": _pk(eid), "SK": "WATCH"}).get("Item")
+    return json.loads(it["doc"]) if it else {"enabled": False, "log": []}
+
+
+def put_watch(eid: str, state: dict[str, Any]) -> None:
+    state["log"] = state.get("log", [])[-30:]
+    table().put_item(Item={"PK": _pk(eid), "SK": "WATCH", "doc": json.dumps(state, ensure_ascii=False)})

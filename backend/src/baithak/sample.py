@@ -56,9 +56,10 @@ def sample_venue() -> dict[str, Any]:
          "strength": 0.8, "smokeRadius": 7},
     ]
     return {
-        "name": "Sheesh Bagh Lawns, Jaipur",
+        "name": "Phulkari Lawns, Amritsar",
         "ambientC": 8,
-        "nightOf": "2026-12-22",
+        "nightOf": "2026-12-23",
+        "location": {"lat": 31.63, "lon": 74.87, "place": "Amritsar, Punjab"},
         "wind": {"fromDeg": 315, "kmh": 8, "label": "light north-westerly"},
         "width": 66,
         "height": 46,
@@ -308,12 +309,13 @@ def sample_event() -> dict[str, Any]:
     ]
     return {
         "name": "Ananya weds Kabir",
-        "subtitle": "Reception · 22 Dec 2026 · 7 pm onwards",
+        "subtitle": "Reception · 23 Dec 2026 · 7 pm onwards",
         "venue": sample_venue(),
         "households": b.households,
         "guests": b.guests,
         "rules": rules,
         "policies": default_policies(),
+        "weather": {"date": "2026-12-23", "startHour": 19, "endHour": 23, "planHour": 21},
     }
 
 
