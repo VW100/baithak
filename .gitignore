@@ -18,3 +18,5 @@ video/out/
 video/tmp/
 !frontend/.env.production
 *.tsbuildinfo
+SUBMISSION.md
+video/narration/
