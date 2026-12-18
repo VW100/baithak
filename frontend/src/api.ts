@@ -68,6 +68,7 @@ async function mockState(): Promise<EventView> {
     mockView = await loadJson<EventView>('event.json')
     mockRescore(mockView)   // the bundled plan's per-table numbers follow the bundled forecast
     mockPlan0 = clone(mockView.plan)
+    recordPlan()
   }
   return mockView
 }
@@ -104,7 +105,7 @@ function mockJobStatus(id: string): JobStatus {
     return { name, status, ms }
   })
   const done = elapsed >= acc
-  if (done && !job.finished) { job.finished = true; recordPlan(); job.finish(); recordPlan() }
+  if (done && !job.finished) { job.finished = true; job.finish(); recordPlan() }
   return { status: done ? 'SUCCEEDED' : 'RUNNING', steps, planVersion: done ? mockView?.plan?.version : undefined }
 }
 
@@ -112,10 +113,16 @@ function mockJobStatus(id: string): JobStatus {
 
 /** every plan version this offline session has made, oldest first */
 let mockPlans: Plan[] = []
+/** the weather each version was seated for (restoring brings it back, like the API) */
+const mockPlanConditions = new Map<number, { ambientC: number; wind: Venue['wind']; planned?: Conditions }>()
 
 function recordPlan() {
   const p = mockView?.plan
-  if (p && !mockPlans.some((x) => x.version === p.version)) mockPlans.push(clone(p))
+  if (p && !mockPlans.some((x) => x.version === p.version)) {
+    mockPlans.push(clone(p))
+    const ev = mockView!.event
+    mockPlanConditions.set(p.version, { ambientC: ev.venue.ambientC, wind: { ...ev.venue.wind }, planned: ev.weather?.planned ? clone(ev.weather.planned) : undefined })
+  }
 }
 
 async function mockPlanList(): Promise<{ plans: PlanSummary[] }> {
@@ -141,6 +148,15 @@ async function mockRestore(version: number): Promise<EventView> {
   const tables = new Set(v.event.venue.tables.map((t) => t.id))
   const assignment = Object.fromEntries(Object.entries(old.assignment).filter(([g, t]) => attending.has(g) && tables.has(t)))
   const next = Math.max(...mockPlans.map((p) => p.version), v.plan?.version ?? 0) + 1
+  // the weather that version was made for comes back too (so undoing a drill reverts the map)
+  const cond = mockPlanConditions.get(version)
+  if (cond) {
+    v.event.venue.ambientC = cond.ambientC
+    v.event.venue.wind = { ...cond.wind }
+    if (v.event.weather && cond.planned) v.event.weather.planned = clone(cond.planned)
+    v.derived = deriveClimate(v.event.venue)
+    v.event.version += 1
+  }
   v.plan = {
     ...clone(old), assignment, version: next, mode: 'manual', status: 'RESTORED', changeSummary: `Restored plan v${old.version}`,
     moves: [], newlySeated: [], eventVersion: v.event.version, createdAt: new Date().toISOString(), narrative: null, solveMs: 0,
@@ -435,15 +451,21 @@ const samePositions = (a: { x: number; y: number }[], b: { x: number; y: number 
 
 let mockHeaterPlan: HeaterPlan | null = null
 
-async function mockHeatersPlan(price: number, maxHeaters?: number): Promise<HeaterPlan> {
+async function mockHeatersPlan(price: number, maxHeaters?: number, marginC = 2): Promise<HeaterPlan> {
   const v = await mockState()
   if (mockCustomVenue) {
     await sleep(600)
     throw new ApiError(400, 'The offline demo can only size heaters for the demo lawn. With the live API it works on your own venue too.')
   }
-  if (!mockHeaterPlan) mockHeaterPlan = await loadJson<HeaterPlan>('heaters_plan.json')
+  if (!mockHeaterPlan) mockHeaterPlan = await loadJson<HeaterPlan>('heaters_plan_margin.json')
   const hp = clone(mockHeaterPlan)
   await sleep(2600)
+  // the recorded live plan was sized with a 2°C margin; offline, other margins reuse its numbers and say so
+  const recorded = hp.design.marginC ?? 2
+  if (marginC !== recorded && hp.design.forecastC != null) {
+    hp.design = { ...hp.design, marginC, ambientC: r1(hp.design.forecastC - marginC) }
+    hp.note = `${hp.note} (Offline demo: these counts are from a ${recorded}°C margin; the live planner re-runs them for ${marginC}°C.)`
+  }
   const priced = (o: HeaterOption): HeaterOption => ({ ...o, cost: Math.round(o.n * price) })
   hp.pricePerHeater = price
   hp.options = hp.options.filter((o) => maxHeaters == null || o.n <= maxHeaters).map(priced)
@@ -597,6 +619,7 @@ async function mockCreateFromPhoto(b: { venue: Venue; name?: string; place?: str
   mockView = base
   mockCustomVenue = true
   mockPlans = []
+  mockPlanConditions.clear()
   mockWatch = { enabled: false, schedule: null, alertsTo: null, alertsNote: null, log: [] }
   await sleep(700)
   return { id }
@@ -923,6 +946,7 @@ export const api = {
       mockWatch = { enabled: false, schedule: null, alertsTo: null, alertsNote: null, log: [] }
       mockCustomVenue = false
       mockPlans = []
+      mockPlanConditions.clear()
       await sleep(400)
       return { id: mockView.event.id }
     }
@@ -1131,9 +1155,12 @@ export const api = {
   // --- Heater planner --------------------------------------------------------
 
   /** Try 0..max heaters for the coldest hour, seating everyone each time; returns every option and the cheapest good one. */
-  async heatersPlan(id: string, pricePerHeater: number, maxHeaters?: number): Promise<HeaterPlan> {
-    if (MOCK) return mockHeatersPlan(pricePerHeater, maxHeaters)
-    return http('POST', `/events/${encodeURIComponent(id)}/heaters/plan`, maxHeaters ? { pricePerHeater, maxHeaters } : { pricePerHeater })
+  /** Size heaters for the coldest hour, minus a safety margin (°C) because forecasts move in the days before. */
+  async heatersPlan(id: string, pricePerHeater: number, maxHeaters?: number, marginC?: number): Promise<HeaterPlan> {
+    if (MOCK) return mockHeatersPlan(pricePerHeater, maxHeaters, marginC)
+    return http('POST', `/events/${encodeURIComponent(id)}/heaters/plan`, {
+      pricePerHeater, ...(maxHeaters ? { maxHeaters } : {}), ...(marginC != null ? { marginC } : {}),
+    })
   },
 
   /** Put exactly these patio heaters on the lawn (angithis stay). The plan goes stale until it is re-seated. */
@@ -1238,8 +1265,21 @@ export const api = {
   },
 }
 
+const OFFLINE_TEXT = "Can't reach Baithak's servers right now. Check the internet connection and try again."
+
+/** Words a host can act on, not "TypeError: Failed to fetch". */
 export function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.message
+  if (e instanceof ApiError) {
+    if (e.status >= 500) return "Baithak's servers hit a snag. Give it a few seconds and try again."
+    if (e.status === 429) return 'Lots of people at once. Wait a moment and try again.'
+    return e.message
+  }
+  if (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)) return OFFLINE_TEXT
   if (e instanceof Error) return e.message
   return String(e)
+}
+
+/** True for the "can't reach the server" message, so pages can offer the offline demo. */
+export function isOffline(text: string | null | undefined): boolean {
+  return text === OFFLINE_TEXT
 }

@@ -119,6 +119,7 @@ export default function HeaterPlanner({ eventId, view, busy, onView, onPreview, 
   const venue = view.event.venue
   const heatersNow = venue.features.filter((f) => f.type === 'heater')
   const [price, setPrice] = useState('2000')
+  const [margin, setMargin] = useState(2)
   const [plan, setPlan] = useState<HeaterPlan | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -130,7 +131,11 @@ export default function HeaterPlanner({ eventId, view, busy, onView, onPreview, 
   const priceNum = Number(price)
   const priceOk = price.trim() !== '' && Number.isFinite(priceNum) && priceNum >= 0 && priceNum <= 100000
   const coldest = coldestHour(view)
-  const design = plan?.design ?? (coldest ? { hour: coldest.hour, ambientC: coldest.feelsC, source: 'forecast' } : null)
+  // before planning: the forecast's coldest hour minus the margin; after: exactly what the planner sized for
+  const design = plan?.design ?? (coldest
+    ? { hour: coldest.hour, forecastC: coldest.feelsC, marginC: margin, ambientC: Math.round((coldest.feelsC - margin) * 10) / 10, source: 'forecast' }
+    : null)
+  const marginStale = !!plan && (plan.design.marginC ?? margin) !== margin
   const plan_ = view.plan
   const stale = !!plan_ && plan_.eventVersion < view.event.version
 
@@ -138,7 +143,7 @@ export default function HeaterPlanner({ eventId, view, busy, onView, onPreview, 
     if (!priceOk) { setErr('Enter the rental price in rupees, e.g. 2000.'); return }
     setLoading(true); setErr(null); setApplied(null)
     try {
-      const hp = await api.heatersPlan(eventId, Math.round(priceNum))
+      const hp = await api.heatersPlan(eventId, Math.round(priceNum), undefined, margin)
       setPlan(hp)
       setSel(hp.recommended)
     } catch (e) { setErr(errorText(e)) } finally { setLoading(false) }
@@ -185,9 +190,11 @@ export default function HeaterPlanner({ eventId, view, busy, onView, onPreview, 
         <div className="eyebrow">Heater planner</div>
         <h3>How many heaters do I need?</h3>
         <p className="muted small">
-          {design
-            ? <>Sized for the coldest hour of your night: <b className="hp-ink">{hourLabel(design.hour)}, {design.ambientC}°C</b>{design.source === 'forecast' ? ' (from the forecast)' : ''}.</>
-            : <>Sized for tonight's {venue.ambientC}°C.</>}
+          {design && design.forecastC != null && design.marginC != null
+            ? <>Sized for the coldest hour: <b className="hp-ink">{hourLabel(design.hour)}</b>. Forecast {design.forecastC}°C, minus a {design.marginC}°C safety margin = <b className="hp-ink">{design.ambientC}°C</b>.</>
+            : design
+              ? <>Sized for the coldest hour of your night: <b className="hp-ink">{hourLabel(design.hour)}, {design.ambientC}°C</b>{design.source === 'forecast' ? ' (from the forecast)' : ''}.</>
+              : <>Sized for tonight's {venue.ambientC}°C.</>}
           {' '}Every option is tested by seating all {fmtInt(view.event.guests.filter((g) => g.rsvp === 'yes').length)} guests.
         </p>
       </div>
@@ -202,6 +209,16 @@ export default function HeaterPlanner({ eventId, view, busy, onView, onPreview, 
           </div>
           <button className="btn btn-small" onClick={run} disabled={loading || busy}>{loading ? 'Planning…' : plan ? 'Plan again' : 'Plan heaters'}</button>
         </div>
+        <div className="hp-margin">
+          <span className="small">Safety margin</span>
+          <span className="nw-stepper hp-stepper" role="group" aria-label="Safety margin in degrees">
+            <button aria-label="Smaller margin" disabled={loading || margin <= 0} onClick={() => setMargin((m) => Math.max(0, m - 1))}>−</button>
+            <b aria-live="polite">{margin}°C colder</b>
+            <button aria-label="Bigger margin" disabled={loading || margin >= 6} onClick={() => setMargin((m) => Math.min(6, m + 1))}>+</button>
+          </span>
+        </div>
+        <div className="muted small hp-why">Forecasts move by a few degrees in the days before, so plan for a little colder than it says.</div>
+        {marginStale && <div className="small hp-restale">Margin changed: press <b>Plan again</b> to re-size.</div>}
         <div className="muted small">
           Today: {heatersNow.length} heater{heatersNow.length === 1 ? '' : 's'}{priceOk ? `, ${rupees(heatersNow.length * Math.round(priceNum))} at this rate` : ''}
         </div>

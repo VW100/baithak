@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, errorText, MOCK } from '../api'
 import { navigate } from '../lib/router'
 import Logo from '../components/Logo'
+import { useTitle } from '../lib/title'
 
 const FEATURES = [
   {
@@ -81,6 +82,7 @@ function HeroArt() {
 }
 
 export default function Landing() {
+  useTitle('Baithak · Winter-wedding seating, solved')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   async function open() {

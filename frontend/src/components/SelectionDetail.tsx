@@ -5,6 +5,7 @@ import { heatColor, SIDE_COLOR, SIDE_LABEL } from '../lib/colors'
 import { fmtC } from '../lib/format'
 import { featureLabel } from './VenueBase'
 import GuestIcons from './GuestIcons'
+import { scrollBehavior } from '../lib/motion'
 
 interface Props {
   view: EventView
@@ -18,7 +19,7 @@ export default function SelectionDetail({ view, tableId, highlightGuest, onPickG
   const m = view.derived.tableMetrics[tableId]
   const plan = view.plan
   const hlRef = useRef<HTMLLIElement>(null)
-  useEffect(() => { hlRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [highlightGuest, tableId])
+  useEffect(() => { hlRef.current?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() }) }, [highlightGuest, tableId])
   if (!t || !m) return null
   const ids = tableGuests(view, tableId)
   const groups = groupByHousehold(view, ids)

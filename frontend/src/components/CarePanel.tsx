@@ -25,7 +25,7 @@ export default function CarePanel({ view, onChange }: { view: EventView; onChang
           <label key={x.key} className={`policy${p[x.key] ? ' is-on' : ''}`}>
             <span className="policy-ico">{x.icon}</span>
             <span className="policy-body"><b>{x.title}</b><span>{x.desc}</span></span>
-            <span className="switch"><input type="checkbox" checked={p[x.key]} onChange={() => onChange({ ...p, [x.key]: !p[x.key] })} /><i /></span>
+            <span className="switch"><input type="checkbox" role="switch" aria-checked={p[x.key]} aria-label={x.title} checked={p[x.key]} onChange={() => onChange({ ...p, [x.key]: !p[x.key] })} /><i /></span>
           </label>
         ))}
       </div>

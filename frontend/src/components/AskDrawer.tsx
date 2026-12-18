@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../api'
+import { scrollBehavior } from '../lib/motion'
 
 type Msg = { role: 'user' | 'assistant'; text: string; actions?: { type: string; detail: string }[] }
 const SUGGEST = ['Who is sitting near the side gate?', 'Why is Kamla Devi at her table?', 'How is the plan doing overall?']
@@ -10,7 +11,7 @@ export default function AskDrawer({ eventId, onJob }: { eventId: string; onJob: 
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }) }, [msgs, busy])
+  useEffect(() => { end.current?.scrollIntoView({ behavior: scrollBehavior() }) }, [msgs, busy])
 
   async function send(t = text) {
     const m = t.trim()

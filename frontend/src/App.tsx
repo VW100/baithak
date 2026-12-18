@@ -6,6 +6,7 @@ import FindSeat from './pages/FindSeat'
 import PrintCards from './pages/PrintCards'
 import Ushers from './pages/Ushers'
 import NewWedding from './pages/NewWedding'
+import SendTables from './pages/SendTables'
 import Logo from './components/Logo'
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
     case 'print': return <PrintCards key={route.sheet} id={route.id} sheet={route.sheet} />
     case 'ushers': return <Ushers id={route.id} />
     case 'new': return <NewWedding />
+    case 'send': return <SendTables id={route.id} />
     default:
       return (
         <div className="center-page">

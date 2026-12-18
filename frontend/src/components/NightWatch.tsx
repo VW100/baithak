@@ -6,6 +6,7 @@ import { fmtInt } from '../lib/format'
 import { dayLabel, FOG_M, fmtKmh, fmtVis, hasForecast, hourLabel, logTime, MIST_M, scheduleText, windLabel } from '../lib/weather'
 import PipelineStepper from './PipelineStepper'
 import { absoluteUrl } from '../lib/router'
+import { scrollBehavior } from '../lib/motion'
 
 interface Props {
   eventId: string
@@ -163,7 +164,7 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
     setCheckHour(pick ? pick.hour : null)
   }, [later, checkHour])
   useEffect(() => {
-    if (result) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (result) resultRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
   }, [result])
 
   const sel = hours.find((h) => h.hour === selected) ?? null
@@ -312,7 +313,7 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
             <span>Every hour on the night, Baithak looks an hour ahead. If it turns colder or the smoke shifts, it re-seats only the people affected and emails you.</span>
           </span>
           <span className="switch">
-            <input type="checkbox" checked={!!watch?.enabled} disabled={watchBusy} onChange={(e) => toggleWatch(e.target.checked)} />
+            <input type="checkbox" role="switch" aria-checked={!!watch?.enabled} aria-label="Watch the night for me" checked={!!watch?.enabled} disabled={watchBusy} onChange={(e) => toggleWatch(e.target.checked)} />
             <i />
           </span>
         </label>
@@ -448,7 +449,7 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
           <div className="alert alert-bad small nw-err">{jobError.map((c, i) => <div key={i}>{c.text}</div>)}</div>
         )}
         {doneAfterCheck && plan && undone == null && (
-          <div className="nw-done" ref={(el) => { if (el && !doneShown.current) { doneShown.current = true; el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) } }}>
+          <div className="nw-done" ref={(el) => { if (el && !doneShown.current) { doneShown.current = true; el.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' }) } }}>
             <b>✓ Re-seated in plan v{plan.version}</b>
             <span>
               {fmtInt(plan.moves.length)} guest{plan.moves.length === 1 ? '' : 's'} moved, {fmtInt(Math.max(0, Object.keys(plan.assignment).length - plan.moves.length - plan.newlySeated.length))} untouched. The tables that changed are pulsing on the map.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import Modal from './Modal'
-import { absoluteUrl } from '../lib/router'
+import { absoluteUrl, navigate } from '../lib/router'
 
 export default function QrModal({ eventId, eventName, onClose }: { eventId: string; eventName: string; onClose: () => void }) {
   const url = absoluteUrl(`/e/${eventId}/seat`)
@@ -36,6 +36,11 @@ export default function QrModal({ eventId, eventName, onClose }: { eventId: stri
           <a className="btn-link" href={ushers} target="_blank" rel="noreferrer">Open the volunteer queue ↗</a>
         </div>
       </div>
+      <button className="qr-send" onClick={() => { onClose(); navigate(`/e/${eventId}/send`) }}>
+        <span aria-hidden="true">✉</span>
+        <span><b>Send everyone their table</b><span className="muted small">One WhatsApp message per family, or one list for the family group.</span></span>
+        <span className="qr-send-go" aria-hidden="true">→</span>
+      </button>
     </Modal>
   )
 }

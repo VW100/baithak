@@ -8,6 +8,7 @@ import { useLang } from '../lib/i18n'
 import Logo from '../components/Logo'
 import RouteMap from '../components/RouteMap'
 import LangToggle from '../components/LangToggle'
+import { useTitle } from '../lib/title'
 
 type T = ReturnType<typeof useLang>[2]
 
@@ -19,6 +20,7 @@ export default function FindSeat({ id }: { id: string }) {
   const [err, setErr] = useState<string | null>(null)
   const [pick, setPick] = useState<string | null>(null)
   const seq = useRef(0)
+  useTitle(data ? `${t.findTitle.replace(/^[^!]*!\s*/, '')} · ${data.event.name}` : 'Find your table · Baithak')
 
   useEffect(() => {
     // load the venue/event header even before a search

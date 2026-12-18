@@ -120,6 +120,9 @@ export default function VenueMap(props: Props) {
           const pulse = pulseTables.has(t.id)
           return (
             <g key={t.id} className={`tbl${sel ? ' is-selected' : ''}${pulse ? ' is-pulse' : ''}`}
+              role="button" tabIndex={0} aria-pressed={sel}
+              aria-label={`Table ${t.label}, feels ${fmtC(m.feelsC)}, ${m.band}${used[t.id] ? `, ${used[t.id]} of ${t.seats} seated` : ''}`}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTable(sel ? null : t.id) } }}
               onClick={(e) => { e.stopPropagation(); onSelectTable(sel ? null : t.id) }}
               onMouseEnter={(e) => onEnter(e, t.id)} onMouseMove={(e) => onEnter(e, t.id)} onMouseLeave={() => setHover(null)}>
               <circle cx={t.x} cy={t.y} r={seatRadius(t) + 0.75} fill="transparent" />
@@ -175,7 +178,7 @@ export default function VenueMap(props: Props) {
       {/* overlays */}
       <div className="map-layers">
         {(['heat', 'smoke', 'sides', 'labels'] as const).map((k) => (
-          <button key={k} className={`chip${layers[k] ? ' is-on' : ''}`} onClick={() => setLayers({ ...layers, [k]: !layers[k] })}>
+          <button key={k} aria-pressed={layers[k]} className={`chip${layers[k] ? ' is-on' : ''}`} onClick={() => setLayers({ ...layers, [k]: !layers[k] })}>
             {k === 'heat' ? '🌡 Heat' : k === 'smoke' ? '💨 Smoke' : k === 'sides' ? '◐ Sides' : 'Aa Labels'}
           </button>
         ))}

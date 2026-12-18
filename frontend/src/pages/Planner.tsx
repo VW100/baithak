@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EventView, InboxChange, JobStatus, Policies, Rule, Scenario, WatchState } from '../types'
-import { api, errorText, MOCK } from '../api'
+import { api, errorText, isOffline, MOCK } from '../api'
 import { navigate } from '../lib/router'
 import { fmtInt } from '../lib/format'
 import Logo from '../components/Logo'
@@ -19,6 +19,10 @@ import NightWatch from '../components/NightWatch'
 import HeaterPlanner, { type HeaterPreview } from '../components/HeaterPlanner'
 import InboxModal from '../components/InboxModal'
 import PlanHistory from '../components/PlanHistory'
+import Tour, { PLANNER_TOUR } from '../components/Tour'
+import MoreMenu from '../components/MoreMenu'
+import { useTitle } from '../lib/title'
+import { absoluteUrl } from '../lib/router'
 
 type LeftTab = 'guests' | 'rules' | 'care'
 type RightTab = 'plan' | 'details' | 'watch' | 'heaters'
@@ -46,6 +50,10 @@ export default function Planner({ id }: { id: string }) {
   const [anim, setAnim] = useState<{ pulse: Set<string>; fresh: Set<string>; moved: Set<string> }>({ pulse: EMPTY, fresh: EMPTY, moved: EMPTY })
   const [showDiff, setShowDiff] = useState(false)
   const [qr, setQr] = useState(false)
+  const [tour, setTour] = useState(false)
+  const [tourOffer, setTourOffer] = useState(() => { try { return !localStorage.getItem('baithak-tour') } catch { return false } })
+  useTitle(view ? `${view.event.name} · Baithak` : 'Baithak · Winter-wedding seating')
+  const dismissTourOffer = () => { setTourOffer(false); try { localStorage.setItem('baithak-tour', 'offered') } catch { /* fine */ } }
   const [inbox, setInbox] = useState(false)
   const [inboxKey, setInboxKey] = useState(0)
   const [saving, setSaving] = useState(false)
@@ -165,7 +173,11 @@ export default function Planner({ id }: { id: string }) {
         <Logo size={40} />
         <h2>We couldn't open this wedding</h2>
         <p className="muted">{error}</p>
-        <button className="btn" onClick={() => navigate('/')}>Back to start</button>
+        <div className="row gap8 wrap">
+          <button className="btn" onClick={() => { setError(null); api.getEvent(id).then((v) => alive.current && setView(v)).catch((e) => alive.current && setError(errorText(e))) }}>Try again</button>
+          <button className="btn btn-ghost" onClick={() => navigate('/')}>Back to start</button>
+        </div>
+        {!MOCK && isOffline(error) && <a className="small" href="?mock=1#/">Or open the offline demo, which runs without the internet</a>}
       </div>
     )
   }
@@ -200,17 +212,23 @@ export default function Planner({ id }: { id: string }) {
           {MOCK && <span className="pill pill-grey" title="Running on bundled demo data">offline demo</span>}
         </div>
         <div className="top-actions">
-          <button className="btn btn-ghost btn-small" onClick={() => setInbox(true)} disabled={!plan || busy} title="Paste WhatsApp messages or drop a screenshot">💬 <span className="ta-long">RSVP inbox</span><span className="ta-short">Inbox</span></button>
-          <button className="btn btn-ghost btn-small" onClick={() => setQr(true)} disabled={!plan} title="Find-my-seat QR for the gate">▦ <span className="ta-long">Find-my-seat QR</span><span className="ta-short">QR</span></button>
+          <button className="btn btn-ghost btn-small" onClick={() => setTour(true)} title="A 2-minute tour of what Baithak does">✦ Tour</button>
+          <button className="btn btn-ghost btn-small" data-tour="inbox" onClick={() => setInbox(true)} disabled={!plan || busy} title="Paste WhatsApp messages or drop a screenshot">💬 <span className="ta-long">RSVP inbox</span><span className="ta-short">Inbox</span></button>
+          <button className="btn btn-ghost btn-small" data-tour="qr" onClick={() => setQr(true)} disabled={!plan} title="Find-my-seat QR for the gate">▦ <span className="ta-long">Find-my-seat QR</span><span className="ta-short">QR</span></button>
           <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/print`)} disabled={!plan} title="Printable table cards">⎙ <span className="ta-long">Table cards</span><span className="ta-short">Cards</span></button>
           <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/caterer`)} disabled={!plan} title="Diets per table, high chairs and chai rounds">🍲 <span className="ta-long">Caterer sheet</span><span className="ta-short">Caterer</span></button>
+          <MoreMenu items={[
+            { icon: '✉', label: 'Send everyone their table', hint: 'One WhatsApp per family', onClick: () => navigate(`/e/${id}/send`), disabled: !plan },
+            { icon: '🙏', label: 'Volunteer queue ↗', hint: 'Escort requests from the gate', href: absoluteUrl(`/e/${id}/ushers`), disabled: !plan },
+            { icon: '✦', label: 'Take the tour', hint: 'Six stops, two minutes', onClick: () => setTour(true) },
+          ]} />
         </div>
       </header>
 
       <aside className="left">
-        <div className="tabs">
+        <div className="tabs" role="tablist" aria-label="Guests, rules and care">
           {(['guests', 'rules', 'care'] as const).map((t) => (
-            <button key={t} className={`tab${leftTab === t ? ' is-on' : ''}`} onClick={() => setLeftTab(t)}>
+            <button key={t} role="tab" aria-selected={leftTab === t} className={`tab${leftTab === t ? ' is-on' : ''}`} onClick={() => setLeftTab(t)}>
               {t === 'guests' ? `Guests` : t === 'rules' ? `Rules · ${view.event.rules.length}` : 'Care'}
             </button>
           ))}
@@ -236,18 +254,31 @@ export default function Planner({ id }: { id: string }) {
           pulseTables={anim.pulse} freshGuests={anim.fresh} movedGuests={anim.moved} onWeatherClick={() => setRightTab('watch')}
           heaterPreview={heaterPreview} onClearPreview={() => setHpHidden(true)} />
         <AskDrawer eventId={id} onJob={(jobId) => runJob('Agent is re-seating', async () => ({ jobId }))} />
+        {tourOffer && view.event.isSample && !tour && (
+          <div className="tour-offer" role="region" aria-label="Tour">
+            <span className="tour-offer-ico" aria-hidden="true">✦</span>
+            <div>
+              <b>New here? Take the 2-minute tour</b>
+              <span>Six stops: the heat-map, seating, the WhatsApp inbox, Night Watch, heaters and the night itself.</span>
+              <div className="row gap8">
+                <button className="btn btn-small" onClick={() => { dismissTourOffer(); setTour(true) }}>Start the tour</button>
+                <button className="btn-link" onClick={dismissTourOffer}>No thanks</button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
 
       <aside className="right">
-        <div className="tabs">
-          <button className={`tab${rightTab === 'plan' ? ' is-on' : ''}`} onClick={() => setRightTab('plan')}>Plan</button>
-          <button className={`tab${rightTab === 'details' ? ' is-on' : ''}`} onClick={() => setRightTab('details')} disabled={!selectedTable}>
+        <div className="tabs" role="tablist" aria-label="Plan, table, night watch and heaters">
+          <button role="tab" aria-selected={rightTab === 'plan'} className={`tab${rightTab === 'plan' ? ' is-on' : ''}`} onClick={() => setRightTab('plan')}>Plan</button>
+          <button role="tab" aria-selected={rightTab === 'details'} className={`tab${rightTab === 'details' ? ' is-on' : ''}`} onClick={() => setRightTab('details')} disabled={!selectedTable}>
             {selectedTable ? `Table ${view.event.venue.tables.find((t) => t.id === selectedTable)?.label}` : 'Table'}
           </button>
-          <button className={`tab tab-watch${rightTab === 'watch' ? ' is-on' : ''}`} onClick={() => setRightTab('watch')}>
+          <button role="tab" aria-selected={rightTab === 'watch'} data-tour="nightwatch" className={`tab tab-watch${rightTab === 'watch' ? ' is-on' : ''}`} onClick={() => setRightTab('watch')}>
             Night watch{watch?.enabled && <i className="tab-dot" title="Watching the night" />}
           </button>
-          <button className={`tab${rightTab === 'heaters' ? ' is-on' : ''}`} onClick={() => setRightTab('heaters')}>Heaters</button>
+          <button role="tab" aria-selected={rightTab === 'heaters'} data-tour="heaters" className={`tab${rightTab === 'heaters' ? ' is-on' : ''}`} onClick={() => setRightTab('heaters')}>Heaters</button>
         </div>
         {(watchSeen || rightTab === 'watch') && (
           <div className="panel-body" hidden={rightTab !== 'watch'}>
@@ -326,6 +357,7 @@ export default function Planner({ id }: { id: string }) {
       </aside>
 
       {qr && <QrModal eventId={id} eventName={view.event.name} onClose={() => setQr(false)} />}
+      {tour && <Tour steps={PLANNER_TOUR} onClose={() => { setTour(false); dismissTourOffer() }} />}
       {/* stays mounted while closed, so a half-read inbox is still there when you come back */}
       <div hidden={!inbox}>
         <InboxModal key={inboxKey} eventId={id} onClose={() => setInbox(false)}

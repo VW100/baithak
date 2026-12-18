@@ -5,6 +5,7 @@ import { groupByHousehold, tableGuests } from '../lib/guests'
 import { navigate } from '../lib/router'
 import { fmtC, fmtInt } from '../lib/format'
 import { hourLabel } from '../lib/weather'
+import { useTitle } from '../lib/title'
 
 type Sheet = 'cards' | 'caterer'
 
@@ -116,6 +117,7 @@ export default function PrintCards({ id, sheet = 'cards' }: { id: string; sheet?
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { api.getEvent(id).then(setView).catch((e) => setErr(errorText(e))) }, [id])
   const rows = useRows(view)
+  useTitle(`${sheet === 'caterer' ? 'Caterer sheet' : 'Table cards'} · ${view?.event.name ?? 'Baithak'}`)
   if (err) return <div className="center-page"><p>{err}</p><button className="btn" onClick={() => navigate(`/e/${id}`)}>Back</button></div>
   if (!view) return <div className="center-page"><p className="muted">Preparing the sheets…</p></div>
   if (!view.plan) return <div className="center-page"><p>Seat everyone first, then print the cards.</p><button className="btn" onClick={() => navigate(`/e/${id}`)}>Back</button></div>

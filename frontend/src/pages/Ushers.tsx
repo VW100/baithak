@@ -8,6 +8,7 @@ import LangToggle from '../components/LangToggle'
 import Logo from '../components/Logo'
 import Modal from '../components/Modal'
 import RouteMap from '../components/RouteMap'
+import { useTitle } from '../lib/title'
 
 const KIND_ICON: Record<string, string> = { wheelchair: '♿', walker: '🦯', elder: '👵', other: '🙏' }
 const NAME_KEY = 'baithak-volunteer'
@@ -70,6 +71,7 @@ export default function Ushers({ id }: { id: string }) {
   const [now, setNow] = useState(() => Date.now())
   const [showDone, setShowDone] = useState(false)
   const alive = useRef(true)
+  useTitle(`${t.queue} · ${lookup?.event.name ?? 'Baithak'}`)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   const refresh = useCallback(() => api.helpQueue(id)

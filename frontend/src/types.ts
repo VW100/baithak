@@ -327,7 +327,8 @@ export interface HeaterOption {
 }
 
 export interface HeaterPlan {
-  design: { hour: number; ambientC: number; source: string }
+  /** ambientC = forecastC − marginC: sized for a bit colder than the forecast */
+  design: { hour: number; ambientC: number; forecastC?: number; marginC?: number; source: string }
   pricePerHeater: number
   current: HeaterOption
   options: HeaterOption[]

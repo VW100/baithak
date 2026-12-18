@@ -5,6 +5,7 @@ import { navigate } from '../lib/router'
 import { prepareShot, sampleShot, type Shot } from '../lib/image'
 import Logo from '../components/Logo'
 import VenueMap from '../components/VenueMap'
+import { useTitle } from '../lib/title'
 
 const NO_SET = new Set<string>()
 const FORMATS = ['png', 'jpeg']
@@ -44,6 +45,7 @@ export default function NewWedding() {
   const [date, setDate] = useState('2026-12-26')
   const [creating, setCreating] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  useTitle('Plan your own wedding · Baithak')
 
   async function take(blob: Blob, name: string) {
     setShotBusy(true); setErr(null)

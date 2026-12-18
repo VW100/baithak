@@ -6,6 +6,7 @@ export type Route =
   | { name: 'seat'; id: string }
   | { name: 'print'; id: string; sheet: 'cards' | 'caterer' }
   | { name: 'ushers'; id: string }
+  | { name: 'send'; id: string }
   | { name: 'new' }
   | { name: 'notfound' }
 
@@ -20,6 +21,7 @@ export function parseHash(hash: string): Route {
     if (parts[2] === 'print') return { name: 'print', id, sheet: 'cards' }
     if (parts[2] === 'caterer') return { name: 'print', id, sheet: 'caterer' }
     if (parts[2] === 'ushers') return { name: 'ushers', id }
+    if (parts[2] === 'send') return { name: 'send', id }
     if (!parts[2]) return { name: 'planner', id }
   }
   return { name: 'notfound' }
