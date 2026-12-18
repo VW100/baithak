@@ -30,7 +30,7 @@ const AWS = [
   { name: 'AWS Amplify', what: 'hosts this app' },
   { name: 'Amazon API Gateway', what: 'HTTP API' },
   { name: 'AWS Lambda', what: 'API + CP-SAT solver' },
-  { name: 'AWS Step Functions', what: 'solve → score → explain pipeline' },
+  { name: 'AWS Step Functions', what: '3 solvers race in parallel, then score & explain' },
   { name: 'Amazon DynamoDB', what: 'events & plan versions' },
   { name: 'Amazon Bedrock · Nova', what: 'plain-language rules & host summary' },
   { name: 'Strands Agents', what: '"Ask Baithak" agent' },
@@ -110,10 +110,9 @@ export default function Landing() {
       <section className="aws-strip">
         <div className="eyebrow">How it runs on AWS</div>
         <div className="aws-flow">
-          {AWS.map((a, i) => (
+          {AWS.map((a) => (
             <div key={a.name} className="aws-node">
               <b>{a.name}</b><span>{a.what}</span>
-              {i < AWS.length - 1 && <i className="aws-arrow">→</i>}
             </div>
           ))}
         </div>

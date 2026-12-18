@@ -19,12 +19,21 @@ def handler(event: dict, context: Any) -> dict:
         conflicts = c.problems + M.capacity_checks(c)
         return {"ok": not conflicts, "conflicts": conflicts, "guests": len(c.guests), "families": len(c.units)}
     if action == "score":
-        draft = store.get_draft(eid, event["jobId"])
+        cands = event.get("candidates") or []
+        good = [c for c in cands if c.get("ok")]
+        if not good:
+            conflicts = next((c["conflicts"] for c in cands if c.get("conflicts")), [])
+            return {"ok": False, "planVersion": None, "score": None, "conflicts": conflicts}
+        best = max(good, key=lambda c: c.get("objective") or 0)
+        draft = store.get_draft(eid, f"{event['jobId']}#{best['seed']}")
+        draft["portfolio"] = [{"seed": c["seed"], "strategy": c.get("strategy"), "status": c.get("status"),
+                               "objective": c.get("objective")} for c in cands]
         v = store.next_plan_version(eid)
         plan = service.make_plan(ev, draft, version=v, mode=event.get("mode", "fresh"),
                                  change_summary=event.get("changeSummary"))
+        plan["portfolio"] = draft["portfolio"]
         store.put_plan(eid, plan)
-        return {"planVersion": v, "score": plan["evaluation"]["score"]}
+        return {"ok": True, "planVersion": v, "score": plan["evaluation"]["score"], "conflicts": []}
     if action == "narrate":
         v = int(event["planVersion"])
         plan = store.get_plan(eid, v)

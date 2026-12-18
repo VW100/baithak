@@ -129,6 +129,7 @@ export interface Plan {
   stats: { families: number; tables: number; variables: number; constraints: number }
   evaluation: Evaluation
   narrative: string | null
+  portfolio?: { seed: number; strategy: string; status: string; objective: number | null }[]
 }
 
 export interface ScenarioChange {

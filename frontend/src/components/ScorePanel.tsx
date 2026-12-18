@@ -20,6 +20,7 @@ export default function ScorePanel({ plan }: { plan: Plan }) {
     `${fmtInt(plan.stats.families)} families`,
     `${fmtInt(plan.stats.variables)} decisions`,
     plan.solveMs ? `solved in ${fmtSecs(plan.solveMs)}` : null,
+    plan.portfolio && plan.portfolio.length > 1 ? `best of ${plan.portfolio.length} parallel runs` : null,
   ].filter(Boolean).join(' · ')
   const quality = plan.status === 'OPTIMAL' ? 'proven optimal'
     : plan.status === 'MANUAL' ? 'edited by hand'

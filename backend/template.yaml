@@ -175,30 +175,54 @@ Resources:
             Next: Feasible?
           Feasible?:
             Type: Choice
-            Choices: [{ Variable: $.check.ok, BooleanEquals: true, Next: Optimise seating }]
+            Choices: [{ Variable: $.check.ok, BooleanEquals: true, Next: Pick solver strategies }]
             Default: Report clash (precheck)
+          Pick solver strategies:
+            Type: Pass
+            Comment: Three CP-SAT runs race in parallel with different seeds; one starts cold (no greedy hint) for diversity.
+            Result:
+              - { seed: 7, strategy: warm }
+              - { seed: 1013, strategy: warm }
+              - { seed: 2027, strategy: cold }
+            ResultPath: $.strategies
+            Next: Optimise seating
           Optimise seating:
-            Type: Task
-            Resource: arn:aws:states:::lambda:invoke
-            Parameters:
-              FunctionName: ${SolverFn}
-              Payload:
-                eventId.$: $.eventId
-                jobId.$: $.jobId
-                mode.$: $.mode
-                baselineVersion.$: $.baselineVersion
-            ResultSelector: { ok.$: $.Payload.ok, conflicts.$: $.Payload.conflicts, status.$: $.Payload.status }
-            ResultPath: $.solve
-            TimeoutSeconds: 150
-            Retry: [{ ErrorEquals: [Lambda.ServiceException, Lambda.TooManyRequestsException], MaxAttempts: 2 }]
-            Next: Solved?
-          Solved?:
-            Type: Choice
-            Choices: [{ Variable: $.solve.ok, BooleanEquals: true, Next: Score & explain }]
-            Default: Report clash (solver)
+            Type: Map
+            ItemsPath: $.strategies
+            MaxConcurrency: 3
+            ItemSelector:
+              eventId.$: $.eventId
+              jobId.$: $.jobId
+              mode.$: $.mode
+              baselineVersion.$: $.baselineVersion
+              seed.$: $$.Map.Item.Value.seed
+              strategy.$: $$.Map.Item.Value.strategy
+            ItemProcessor:
+              ProcessorConfig: { Mode: INLINE }
+              StartAt: Run CP-SAT
+              States:
+                Run CP-SAT:
+                  Type: Task
+                  Resource: arn:aws:states:::lambda:invoke
+                  Parameters:
+                    FunctionName: ${SolverFn}
+                    Payload.$: $
+                  ResultSelector:
+                    ok.$: $.Payload.ok
+                    seed.$: $.Payload.seed
+                    strategy.$: $.Payload.strategy
+                    status.$: $.Payload.status
+                    objective.$: $.Payload.objective
+                    conflicts.$: $.Payload.conflicts
+                  TimeoutSeconds: 150
+                  Retry: [{ ErrorEquals: [Lambda.ServiceException, Lambda.TooManyRequestsException], MaxAttempts: 3, IntervalSeconds: 2 }]
+                  End: true
+            ResultPath: $.candidates
+            Next: Score & explain
           Score & explain:
             Type: Task
             Resource: arn:aws:states:::lambda:invoke
+            Comment: Keeps the best of the parallel runs, scores it and writes the "why here" reasons.
             Parameters:
               FunctionName: ${PipelineFn}
               Payload:
@@ -207,9 +231,14 @@ Resources:
                 jobId.$: $.jobId
                 mode.$: $.mode
                 changeSummary.$: $.changeSummary
-            ResultSelector: { planVersion.$: $.Payload.planVersion, score.$: $.Payload.score }
+                candidates.$: $.candidates
+            ResultSelector: { ok.$: $.Payload.ok, planVersion.$: $.Payload.planVersion, score.$: $.Payload.score, conflicts.$: $.Payload.conflicts }
             ResultPath: $.score
-            Next: Write host summary
+            Next: Solved?
+          Solved?:
+            Type: Choice
+            Choices: [{ Variable: $.score.ok, BooleanEquals: true, Next: Write host summary }]
+            Default: Report clash (solver)
           Write host summary:
             Type: Task
             Resource: arn:aws:states:::lambda:invoke
@@ -246,7 +275,7 @@ Resources:
             End: true
           Report clash (solver):
             Type: Pass
-            Parameters: { outcome: conflicts, conflicts.$: $.solve.conflicts }
+            Parameters: { outcome: conflicts, conflicts.$: $.score.conflicts }
             End: true
 
 Outputs:

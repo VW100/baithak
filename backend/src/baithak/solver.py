@@ -37,7 +37,7 @@ def _close_pairs(c: M.Compiled, ta: list[str], tb: list[str], min_m: float) -> l
     return [(a, b) for a in ta for b in tb if c.dist[(a, b)] < min_m]
 
 
-def _build(c: M.Compiled, baseline: dict[str, str] | None, diagnose: bool):
+def _build(c: M.Compiled, baseline: dict[str, str] | None, diagnose: bool, warm_start: bool = True):
     m = cp_model.CpModel()
     x: dict[tuple[str, str], Any] = {}
     lits: dict[str, Any] = {}          # assumption literal -> meaning (diagnose mode)
@@ -177,7 +177,7 @@ def _build(c: M.Compiled, baseline: dict[str, str] | None, diagnose: bool):
                     if (u.id, t) in x:
                         obj.append(W_STAY * u.size * x[u.id, t])
                         m.AddHint(x[u.id, t], 1)
-        else:
+        elif warm_start:
             # Warm start: a greedy plan gives CP-SAT a good incumbent in milliseconds,
             # so the search spends its time improving instead of finding a first plan.
             placed = greedy(c)
@@ -236,7 +236,7 @@ def greedy(c: M.Compiled) -> dict[str, str]:
 
 
 def solve(event: dict, baseline: dict[str, str] | None = None, time_limit: float = 12.0,
-          workers: int = 8) -> dict[str, Any]:
+          workers: int = 8, seed: int = 7, warm_start: bool = True) -> dict[str, Any]:
     t0 = time.time()
     c = M.compile_event(event)
     pre = c.problems + M.capacity_checks(c)
@@ -244,11 +244,11 @@ def solve(event: dict, baseline: dict[str, str] | None = None, time_limit: float
         return {"status": "INFEASIBLE", "conflicts": pre, "solveMs": int(1000 * (time.time() - t0)),
                 "stage": "precheck"}
 
-    m, x, _, _ = _build(c, baseline, diagnose=False)
+    m, x, _, _ = _build(c, baseline, diagnose=False, warm_start=warm_start)
     s = cp_model.CpSolver()
     s.parameters.max_time_in_seconds = time_limit
     s.parameters.num_workers = workers
-    s.parameters.random_seed = 7
+    s.parameters.random_seed = seed
     st = s.Solve(m)
     status = s.StatusName(st)
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
