@@ -10,6 +10,11 @@ const FEATURES = [
     body: 'Heaters, coal angithis, open gates and the night wind become a feels-like heat-map. Elders and infants get the warm tables, asthmatic guests stay out of the smoke.',
   },
   {
+    icon: '🌙',
+    title: 'Night Watch',
+    body: "Plans for the real forecast and re-seats only who's affected when it turns colder or the smoke shifts. Checks every hour on the night and emails you if it moves anyone.",
+  },
+  {
     icon: '⚔️',
     title: 'Feuds as hard constraints',
     body: 'Pappu Chacha and Tinku Mama stay 18 m apart. Rules in plain words, turned into constraints by Amazon Nova. If two rules clash, Baithak names exactly which ones.',
@@ -24,6 +29,11 @@ const FEATURES = [
     title: 'Find-my-seat QR for guests',
     body: 'One QR at the gate. Guests type their name and get their table, who they are sitting with, and a path from the entrance.',
   },
+  {
+    icon: '✦',
+    title: 'Ask Baithak',
+    body: '"Who is sitting near the side gate?" "Move the hostel gang somewhere warmer." An agent that reads the live plan, explains any seat and re-seats on request.',
+  },
 ]
 
 const AWS = [
@@ -34,6 +44,7 @@ const AWS = [
   { name: 'Amazon DynamoDB', what: 'events & plan versions' },
   { name: 'Amazon Bedrock · Nova', what: 'plain-language rules & host summary' },
   { name: 'Strands Agents', what: '"Ask Baithak" agent' },
+  { name: 'Amazon EventBridge Scheduler + Amazon SNS', what: 'Night Watch: hourly checks & email alerts' },
 ]
 
 function HeroArt() {
@@ -92,7 +103,7 @@ export default function Landing() {
           <p className="lede">Keep Dadi warm. Keep the feuding uncles apart. Re-seat 400 guests in seconds when the Guptas show up with six extra.</p>
           <div className="row gap12 wrap">
             <button className="btn btn-glow btn-big" onClick={open} disabled={busy}>{busy ? 'Setting up the lawn…' : 'Open the demo wedding →'}</button>
-            <span className="muted small">Ananya weds Kabir · Sheesh Bagh Lawns, Jaipur · 8°C outside{MOCK ? ' · offline demo' : ''}</span>
+            <span className="muted small">Ananya weds Kabir · Phulkari Lawns, Amritsar · Wed 23 Dec, on the real forecast{MOCK ? ' · offline demo' : ''}</span>
           </div>
           {err && <div className="alert alert-bad small">{err}</div>}
         </div>

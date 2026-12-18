@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { EventView, JobStatus, Policies, Rule, Scenario } from '../types'
+import type { EventView, JobStatus, Policies, Rule, Scenario, WatchState } from '../types'
 import { api, errorText, MOCK } from '../api'
 import { navigate } from '../lib/router'
 import { fmtInt } from '../lib/format'
@@ -15,10 +15,12 @@ import RulesPanel from '../components/RulesPanel'
 import CarePanel from '../components/CarePanel'
 import AskDrawer from '../components/AskDrawer'
 import QrModal from '../components/QrModal'
+import NightWatch from '../components/NightWatch'
 
 type LeftTab = 'guests' | 'rules' | 'care'
-type RightTab = 'plan' | 'details'
-interface Job { id: string | null; label: string; status: JobStatus | null }
+type RightTab = 'plan' | 'details' | 'watch'
+type JobKind = 'solve' | 'watch'
+interface Job { id: string | null; label: string; status: JobStatus | null; kind: JobKind }
 
 const EMPTY = new Set<string>()
 
@@ -31,6 +33,9 @@ export default function Planner({ id }: { id: string }) {
   const [rightTab, setRightTab] = useState<RightTab>('plan')
   const [job, setJob] = useState<Job | null>(null)
   const [conflicts, setConflicts] = useState<{ kind: string; text: string }[] | null>(null)
+  const [conflictKind, setConflictKind] = useState<JobKind>('solve')
+  const [watch, setWatch] = useState<WatchState | null>(null)
+  const [watchSeen, setWatchSeen] = useState(false)
   const [anim, setAnim] = useState<{ pulse: Set<string>; fresh: Set<string>; moved: Set<string> }>({ pulse: EMPTY, fresh: EMPTY, moved: EMPTY })
   const [showDiff, setShowDiff] = useState(false)
   const [qr, setQr] = useState(false)
@@ -43,6 +48,11 @@ export default function Planner({ id }: { id: string }) {
     setView(null); setError(null)
     api.getEvent(id).then((v) => alive.current && setView(v)).catch((e) => alive.current && setError(errorText(e)))
   }, [id])
+
+  // the API sends the Night Watch state with every view; keep the newest copy
+  const viewWatch = view?.watch
+  useEffect(() => { if (viewWatch) setWatch(viewWatch) }, [viewWatch])
+  useEffect(() => { if (rightTab === 'watch') setWatchSeen(true) }, [rightTab])
 
   const applyView = useCallback((next: EventView, prev: EventView | null) => {
     const np = next.plan
@@ -59,23 +69,24 @@ export default function Planner({ id }: { id: string }) {
     setView(next)
   }, [])
 
-  const runJob = useCallback(async (label: string, start: () => Promise<{ jobId: string }>) => {
+  const runJob = useCallback(async (label: string, start: () => Promise<{ jobId: string }>, kind: JobKind = 'solve') => {
     setConflicts(null)
-    setRightTab('plan')
-    setJob({ id: null, label, status: null })
+    setConflictKind(kind)
+    if (kind === 'solve') setRightTab('plan')   // Night Watch re-seats stay on their own tab
+    setJob({ id: null, label, status: null, kind })
     let jobId: string
     try {
       jobId = (await start()).jobId
     } catch (e) {
       setJob(null); setConflicts([{ kind: 'error', text: errorText(e) }]); return
     }
-    setJob({ id: jobId, label, status: null })
+    setJob({ id: jobId, label, status: null, kind })
     for (;;) {
       await new Promise((r) => setTimeout(r, 800))
       if (!alive.current) return
       let st: JobStatus
       try { st = await api.job(jobId) } catch (e) { setJob(null); setConflicts([{ kind: 'error', text: errorText(e) }]); return }
-      setJob({ id: jobId, label, status: st })
+      setJob({ id: jobId, label, status: st, kind })
       if (st.status === 'SUCCEEDED') {
         const prev = viewRef.current
         const next = await api.getEvent(id)
@@ -105,8 +116,16 @@ export default function Planner({ id }: { id: string }) {
   const selectTable = useCallback((tid: string | null) => {
     setSelectedTable(tid)
     setHighlightGuest(null)
-    setRightTab(tid ? 'details' : 'plan')
+    setRightTab((t) => (tid ? 'details' : t === 'details' ? 'plan' : t))
   }, [])
+
+  // Night Watch started a minimal-move re-seat: show the colder venue right away, then poll like any solve
+  const watchJob = useCallback((label: string, jobId: string) => {
+    runJob(label, async () => {
+      try { const v = await api.getEvent(id); if (alive.current) setView(v) } catch { /* the job still runs */ }
+      return { jobId }
+    }, 'watch')
+  }, [id, runJob])
 
   async function update(patch: { rules?: Rule[]; policies?: Policies }) {
     setSaving(true)
@@ -184,7 +203,7 @@ export default function Planner({ id }: { id: string }) {
           </div>
         )}
         <VenueMap view={view} selectedTable={selectedTable} onSelectTable={selectTable} highlightGuest={highlightGuest}
-          pulseTables={anim.pulse} freshGuests={anim.fresh} movedGuests={anim.moved} />
+          pulseTables={anim.pulse} freshGuests={anim.fresh} movedGuests={anim.moved} onWeatherClick={() => setRightTab('watch')} />
         <AskDrawer eventId={id} onJob={(jobId) => runJob('Agent is re-seating', async () => ({ jobId }))} />
       </main>
 
@@ -194,8 +213,18 @@ export default function Planner({ id }: { id: string }) {
           <button className={`tab${rightTab === 'details' ? ' is-on' : ''}`} onClick={() => setRightTab('details')} disabled={!selectedTable}>
             {selectedTable ? `Table ${view.event.venue.tables.find((t) => t.id === selectedTable)?.label}` : 'Table'}
           </button>
+          <button className={`tab tab-watch${rightTab === 'watch' ? ' is-on' : ''}`} onClick={() => setRightTab('watch')}>
+            Night watch{watch?.enabled && <i className="tab-dot" title="Watching the night" />}
+          </button>
         </div>
-        <div className="panel-body">
+        {(watchSeen || rightTab === 'watch') && (
+          <div className="panel-body" hidden={rightTab !== 'watch'}>
+            <NightWatch eventId={id} view={view} watch={watch} onWatch={setWatch} onView={setView} onWatchJob={watchJob}
+              onReseat={() => runJob('Re-seating for the new forecast', () => api.solve(id, { mode: 'repair' }))}
+              job={job?.kind === 'watch' ? job : null} jobError={conflictKind === 'watch' ? conflicts : null} busy={busy} />
+          </div>
+        )}
+        <div className="panel-body" hidden={rightTab === 'watch'}>
           {rightTab === 'details' && selectedTable ? (
             <SelectionDetail view={view} tableId={selectedTable} highlightGuest={highlightGuest} onPickGuest={pickGuest} />
           ) : (

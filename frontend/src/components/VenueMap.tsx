@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { EventView, Guest, Table } from '../types'
 import { heatColor, SIDE_COLOR } from '../lib/colors'
 import { fmtC } from '../lib/format'
+import { fmtKmh, hourLabel } from '../lib/weather'
 import { PAD, VenueBase, VenueDefs } from './VenueBase'
 
 export interface Layers {
@@ -19,6 +20,8 @@ interface Props {
   pulseTables: Set<string>
   freshGuests: Set<string>
   movedGuests: Set<string>
+  /** the weather badge opens the Night watch tab */
+  onWeatherClick?: () => void
 }
 
 const TABLE_R = 1.55
@@ -31,7 +34,7 @@ export function seatPos(t: Table, i: number): [number, number] {
 }
 
 export default function VenueMap(props: Props) {
-  const { view, selectedTable, onSelectTable, highlightGuest, pulseTables, freshGuests, movedGuests } = props
+  const { view, selectedTable, onSelectTable, highlightGuest, pulseTables, freshGuests, movedGuests, onWeatherClick } = props
   const { venue } = view.event
   const plan = view.plan
   const metrics = view.derived.tableMetrics
@@ -77,6 +80,10 @@ export default function VenueMap(props: Props) {
   const vb = `${-PAD} ${-PAD} ${venue.width + PAD * 2} ${venue.height + PAD * 2}`
   const hl = highlightGuest ? slots.get(highlightGuest) : undefined
   const hoverTable = hover ? venue.tables.find((t) => t.id === hover.id) : undefined
+  // what the seating assumes: the forecast hour when we have one, else the venue's defaults
+  const planned = view.event.weather?.planned
+  const fog = view.event.weather?.fog
+  const wind = planned?.wind ?? venue.wind
 
   function onEnter(e: React.MouseEvent, id: string) {
     const r = wrap.current?.getBoundingClientRect()
@@ -178,19 +185,30 @@ export default function VenueMap(props: Props) {
         </div>
       </div>
 
-      <div className="map-wind" title={`Wind ${venue.wind?.label ?? ''}`}>
+      <button type="button" className={`map-wind${onWeatherClick ? ' is-link' : ''}`} onClick={onWeatherClick}
+        title={planned ? 'Open Night watch: the hour-by-hour forecast' : `Wind ${wind?.label ?? ''}`}>
         <svg viewBox="-12 -12 24 24" width={34} height={34}>
           <circle r={11} fill="rgba(11,16,32,.7)" stroke="#2c3a5e" />
           <text y={-5.5} textAnchor="middle" className="compass-n">N</text>
-          <g transform={`rotate(${(venue.wind?.fromDeg ?? 0) + 180})`}>
+          <g transform={`rotate(${(wind?.fromDeg ?? 0) + 180})`}>
             <path d="M0 -7 L2.6 1 L0 -0.8 L-2.6 1 Z" fill="#9cc6ff" />
           </g>
         </svg>
         <div>
-          <b>{venue.ambientC}°C outside</b>
-          <span>{venue.wind?.label} · {venue.wind?.kmh} km/h</span>
+          {planned ? (
+            <>
+              <b>Feels {planned.ambientC}°C at {hourLabel(planned.hour)}</b>
+              <span>{planned.wind.label} {fmtKmh(planned.wind.kmh)}</span>
+            </>
+          ) : (
+            <>
+              <b>{venue.ambientC}°C outside</b>
+              <span>{venue.wind?.label} · {venue.wind?.kmh} km/h</span>
+            </>
+          )}
         </div>
-      </div>
+        {planned && fog && <span className="map-fog">fog after {hourLabel(fog.hour)}</span>}
+      </button>
 
       {hover && hoverTable && (
         <div className="map-tip" style={{ left: Math.min(hover.x + 14, (wrap.current?.clientWidth ?? 9999) - 220), top: hover.y + 14 }}>

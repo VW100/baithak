@@ -1,8 +1,9 @@
 import type {
-  AiRuleResult, AskResult, EventDoc, EventView, Evaluation, JobStatus, Plan, Rule, Scenario, ScenarioChange,
-  SeatLookup, StepStatus,
+  AiRuleResult, AskResult, Conditions, EventDoc, EventView, Evaluation, JobStatus, Plan, Rule, Scenario, ScenarioChange,
+  SeatLookup, StepStatus, WatchCheck, WatchImpact, WatchLogEntry, WatchState, WeatherView,
 } from './types'
 import { PIPELINE_STEPS } from './types'
+import { conditionsAt, hourLabel } from './lib/weather'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || ''
 
@@ -102,6 +103,196 @@ function mockJobStatus(id: string): JobStatus {
   const done = elapsed >= acc
   if (done && !job.finished) { job.finished = true; job.finish() }
   return { status: done ? 'SUCCEEDED' : 'RUNNING', steps, planVersion: done ? mockView?.plan?.version : undefined }
+}
+
+// --- Night Watch (mock) ------------------------------------------------------
+
+let mockWeather: WeatherView | null = null
+let mockAfterWatch: EventView | null = null
+let mockWatch: WatchState = { enabled: false, schedule: null, alertsTo: null, alertsNote: null, log: [] }
+
+async function mockForecast(): Promise<WeatherView> {
+  if (!mockWeather) mockWeather = await loadJson<WeatherView>('weather.json')
+  return mockWeather
+}
+
+/** Every view the mock hands out carries the current watch state, like the real API. */
+function mockOut(v: EventView): EventView {
+  const out = clone(v)
+  out.watch = clone(mockWatch)
+  return out
+}
+
+function istNow(): string {
+  const d = new Date(Date.now() + 5.5 * 3600_000)
+  return `${d.toISOString().slice(0, 16)}+05:30`
+}
+
+const r1 = (x: number) => Math.round(x * 10) / 10
+const COZY_C = 17
+const isColdVulnerable = (g: { age: string; needs: string[] }) => g.age === 'elder' || g.age === 'infant' || g.needs.includes('cold_sensitive')
+
+/** Point the venue at new conditions. The heat-map shifts by the change in feels-like (good enough offline). */
+function mockApplyConditions(v: EventView, cond: Conditions) {
+  const delta = cond.ambientC - v.event.venue.ambientC
+  const band = (c: number) => (c >= COZY_C ? 'cozy' : c >= 14 ? 'okay' : 'chilly')
+  v.event.venue.ambientC = cond.ambientC
+  v.event.venue.wind = { ...cond.wind }
+  for (const m of Object.values(v.derived.tableMetrics)) { m.feelsC = r1(m.feelsC + delta); m.band = band(m.feelsC) }
+  v.derived.heatGrid.feelsC = v.derived.heatGrid.feelsC.map((c) => r1(c + delta))
+  for (const t of Object.values(v.plan?.evaluation.tables ?? {})) { t.feelsC = r1(t.feelsC + delta); t.band = band(t.feelsC) }
+  if (v.event.weather) v.event.weather.planned = clone(cond)
+  v.event.version += 1
+}
+
+/** Same rule as the backend: an elder or baby whose table stops being cozy once it gets colder. */
+function mockColdImpact(v: EventView, delta: number): WatchImpact[] {
+  const plan = v.plan
+  if (!plan) return []
+  const m = v.derived.tableMetrics
+  const label = new Map(v.event.venue.tables.map((t) => [t.id, t.label]))
+  const cold: Record<string, string[]> = {}
+  for (const g of v.event.guests) {
+    const t = plan.assignment[g.id]
+    if (!t || g.rsvp !== 'yes' || !m[t] || !isColdVulnerable(g)) continue
+    if (m[t].feelsC >= COZY_C && r1(m[t].feelsC + delta) < COZY_C) (cold[t] ||= []).push(g.name)
+  }
+  const names = (n: string[]) => n.slice(0, 3).join(', ') + (n.length > 3 ? ` and ${n.length - 3} more` : '')
+  return Object.keys(cold).sort().map((t) => ({
+    kind: 'cold', table: t, guests: cold[t],
+    text: `Table ${label.get(t)} drops from ${m[t].feelsC}°C to ${r1(m[t].feelsC + delta)}°C: ${names(cold[t])} would feel the cold.`,
+  }))
+}
+
+function angleBetween(a: number, b: number) { const d = Math.abs((a - b) % 360); return Math.min(d, 360 - d) }
+const COMPASS = ['northerly', 'north-easterly', 'easterly', 'south-easterly', 'southerly', 'south-westerly', 'westerly', 'north-westerly']
+
+function mockReasons(planned: Conditions, now: Conditions) {
+  const out: { kind: string; text: string }[] = []
+  const drop = planned.ambientC - now.ambientC
+  if (drop >= 2) out.push({ kind: 'colder', text: `It will feel ${drop.toFixed(1)}°C colder than planned (${now.ambientC}°C outside by ${hourLabel(now.hour)}).` })
+  const pw = planned.wind, nw = now.wind
+  if (nw.kmh >= 1 && (pw.kmh < 1 || angleBetween(pw.fromDeg, nw.fromDeg) >= 45)) {
+    out.push({ kind: 'wind', text: `The wind turns ${COMPASS[Math.floor((((nw.fromDeg % 360) + 360) % 360 + 22.5) / 45) % 8]} (${nw.kmh} km/h), so angithi smoke will drift somewhere new.` })
+  }
+  return out
+}
+
+async function mockWatchCheck(hour: number): Promise<WatchCheck> {
+  const v = await mockState()
+  const wx = await mockForecast()
+  const planned = v.event.weather?.planned ?? wx.planned
+  const h = wx.hours.find((x) => x.hour === hour)
+  await sleep(1300)
+  if (!h) return { changed: false, hour, reasons: [], impact: [], text: `No forecast for ${hourLabel(hour)} yet.`, jobId: null, log: mockWatch.log ?? [] }
+  const now = conditionsAt(h)
+  const reasons = mockReasons(planned, now)
+  const impact = mockColdImpact(v, now.ambientC - planned.ambientC)
+  const changed = reasons.length > 0 && impact.length > 0
+  // the recorded responses give the shape (fog etc.); who is affected is worked out on the current plan
+  const res = clone(await loadJson<WatchCheck>(hour <= 22 ? 'watch_check_22.json' : 'watch_check_23.json'))
+  Object.assign(res, { changed, hour, reasons, impact, conditions: now, planned: clone(planned), fog: wx.fog, jobId: null })
+  delete res.summary; delete res.text
+  const when = hourLabel(hour)
+  if (changed) {
+    const n = impact.reduce((k, x) => k + x.guests.length, 0)
+    res.summary = `${when} check: ${reasons.map((r) => r.text).join(' ')} ${n} guest${n === 1 ? '' : 's'} affected, re-seating them.`
+    if (!mockAfterWatch) mockAfterWatch = await loadJson<EventView>('event_after_night_watch.json')
+    // the venue now assumes the colder hour (plan goes stale) and a minimal-move re-seat starts
+    const drop = planned.ambientC - now.ambientC
+    mockApplyConditions(v, now)
+    const summary = res.summary
+    res.jobId = mockStartJob('repair', () => mockFinishWatch(v, impact, summary, drop, when))
+  } else if (reasons.length) {
+    res.text = `${when}: ${reasons.map((r) => r.text).join(' ')} Nobody vulnerable is affected, so the plan stays.`
+  } else {
+    res.text = `${when}: feels like ${now.ambientC}°C, wind ${now.wind.label}. The plan still holds.`
+  }
+  const entry: WatchLogEntry = { at: istNow(), source: 'manual check', hour, changed, jobId: res.jobId, text: res.summary || res.text || '' }
+  mockWatch = { ...mockWatch, log: [...(mockWatch.log ?? []), entry] }
+  res.log = clone(mockWatch.log ?? [])
+  return res
+}
+
+/**
+ * The offline stand-in for the minimal-move repair: swap each affected family with a same-size family
+ * (no elders, babies, special needs or rules) at a table that is still cozy. The recorded live run
+ * (event_after_night_watch.json) did exactly that, so its families are tried first.
+ */
+function mockFinishWatch(v: EventView, impact: WatchImpact[], summary: string, drop: number, when: string) {
+  const plan = v.plan
+  if (!plan) return
+  const ev = v.event
+  const m = v.derived.tableMetrics
+  const gm = new Map(ev.guests.map((g) => [g.id, g]))
+  const tables = new Map(ev.venue.tables.map((t) => [t.id, t]))
+  const inRule = new Set<string>()
+  for (const r of ev.rules) for (const k of ['who', 'a', 'b'] as const) for (const id of ((r as Record<string, unknown>)[k] as string[] | undefined) ?? []) inRule.add(id)
+  const recorded = new Set((mockAfterWatch?.plan?.moves ?? []).map((x) => gm.get(x.guest)?.household).filter(Boolean) as string[])
+  const byHH = new Map<string, string[]>()
+  for (const [gid, t] of Object.entries(plan.assignment)) {
+    const g = gm.get(gid)
+    if (!g || g.rsvp !== 'yes' || !t) continue
+    byHH.set(g.household, [...(byHH.get(g.household) ?? []), gid])
+  }
+  const hit = new Set(impact.flatMap((x) => x.guests))
+  const hitHH = [...new Set(ev.guests.filter((g) => hit.has(g.name) && plan.assignment[g.id]).map((g) => g.household))]
+  const taken = new Set<string>()
+  const moves: { guest: string; from: string; to: string }[] = []
+  const swapped: { hh: string; partner: string; from: string; to: string }[] = []
+  for (const hh of hitHH) {
+    const mem = byHH.get(hh) ?? []
+    const from = plan.assignment[mem[0]]
+    if (!mem.length || mem.some((id) => plan.assignment[id] !== from)) continue
+    const needsWheel = mem.some((id) => gm.get(id)!.needs.includes('wheelchair'))
+    const kids = mem.some((id) => ['child', 'infant'].includes(gm.get(id)!.age))
+    let best: { partner: string; to: string; score: number; mem2: string[] } | null = null
+    for (const [h2, mem2] of byHH) {
+      if (h2 === hh || taken.has(h2) || mem2.length !== mem.length) continue
+      const to = plan.assignment[mem2[0]]
+      const t2 = tables.get(to)
+      if (!t2 || to === from || t2.vip || mem2.some((id) => plan.assignment[id] !== to)) continue
+      if (!m[to] || m[to].feelsC < COZY_C || m[to].smoke >= 0.25 || (needsWheel && !t2.wheelchairSlots)) continue
+      if (kids && m[to].nearestHeat.id && /^A/i.test(m[to].nearestHeat.id) && m[to].nearestHeat.m < 4) continue
+      if (mem2.some((id) => { const g = gm.get(id)!; return isColdVulnerable(g) || g.needs.length > 0 || inRule.has(id) })) continue
+      const score = (recorded.has(h2) ? 100 : 0) + m[to].feelsC
+      if (!best || score > best.score) best = { partner: h2, to, score, mem2 }
+    }
+    if (!best) continue
+    taken.add(hh); taken.add(best.partner)
+    for (const id of mem) moves.push({ guest: id, from, to: best.to })
+    for (const id of best.mem2) moves.push({ guest: id, from: best.to, to: from })
+    swapped.push({ hh, partner: best.partner, from, to: best.to })
+  }
+  const assignment = { ...plan.assignment }
+  for (const mv of moves) assignment[mv.guest] = mv.to
+  const evaluation = clone(plan.evaluation)
+  for (const mv of moves) {
+    const a = evaluation.tables[mv.from], b = evaluation.tables[mv.to]
+    if (a) a.guests = a.guests.filter((id) => id !== mv.guest)
+    if (b && !b.guests.includes(mv.guest)) b.guests.push(mv.guest)
+  }
+  // elders & infants still somewhere cozy, at the colder hour
+  const seated = ev.guests.filter((g) => g.rsvp === 'yes' && assignment[g.id] && m[assignment[g.id]])
+  const vul = seated.filter(isColdVulnerable)
+  const avg = (xs: number[]) => (xs.length ? r1(xs.reduce((s, x) => s + x, 0) / xs.length) : 0)
+  const warm = evaluation.cards.find((c) => c.key === 'warm')
+  if (warm) {
+    warm.value = vul.filter((g) => m[assignment[g.id]].feelsC >= COZY_C).length
+    warm.total = vul.length
+    warm.extra = `avg feels-like ${avg(vul.map((g) => m[assignment[g.id]].feelsC))}°C vs ${avg(seated.map((g) => m[assignment[g.id]].feelsC))}°C overall`
+  }
+  const hhLabel = new Map(ev.households.map((h) => [h.id, h.label]))
+  const tl = (id: string) => tables.get(id)?.label ?? id
+  const story = swapped.map((s) => `${hhLabel.get(s.hh) ?? 'one family'} moves to the warmer Table ${tl(s.to)} and ${hhLabel.get(s.partner) ?? 'another family'} takes Table ${tl(s.from)}`).join('; ')
+  v.plan = {
+    ...plan, assignment, evaluation, moves, newlySeated: [], mode: 'repair', status: 'OPTIMAL', gapPct: 0,
+    version: plan.version + 1, eventVersion: ev.version, changeSummary: summary, createdAt: new Date().toISOString(),
+    solveMs: mockAfterWatch?.plan?.solveMs ?? 1380,
+    narrative: story
+      ? `It will feel ${drop.toFixed(1)}°C colder by ${when}, so ${story}. ${warm ? `${warm.value === warm.total ? `All ${warm.total}` : `${warm.value} of ${warm.total}`} elders and infants stay at cozy tables, and everyone` : 'Everyone'} else keeps their seat.`
+      : plan.narrative,
+  }
 }
 
 function applyMockChange(view: EventView, change: ScenarioChange): string {
@@ -247,6 +438,7 @@ export const api = {
       mockView = clone(await loadJson<EventView>('event.json'))
       mockPlan0 = clone(mockView.plan)
       mockView.plan = null   // a brand-new wedding starts unseated
+      mockWatch = { enabled: false, schedule: null, alertsTo: null, alertsNote: null, log: [] }
       await sleep(400)
       return { id: mockView.event.id }
     }
@@ -254,7 +446,7 @@ export const api = {
   },
 
   async getEvent(id: string): Promise<EventView> {
-    if (MOCK) return clone(await mockState())
+    if (MOCK) return mockOut(await mockState())
     return http('GET', `/events/${encodeURIComponent(id)}`)
   },
 
@@ -264,7 +456,7 @@ export const api = {
       Object.assign(v.event, clone(patch))
       v.event.version += 1
       await sleep(250)
-      return clone(v)
+      return mockOut(v)
     }
     return http('PUT', `/events/${encodeURIComponent(id)}`, patch)
   },
@@ -370,6 +562,68 @@ export const api = {
   async ask(id: string, message: string, history: { role: 'user' | 'assistant'; text: string }[]): Promise<AskResult> {
     if (MOCK) return mockAsk(message)
     return http('POST', `/events/${encodeURIComponent(id)}/ask`, { message, history })
+  },
+
+  // --- Night Watch ---------------------------------------------------------
+
+  /** Live forecast for the venue, 5 pm to 2 am (hour 25 = 1 am), plus what the plan assumes and the watch state. */
+  async weather(id: string): Promise<WeatherView> {
+    if (MOCK) {
+      const v = await mockState()
+      const wx = clone(await mockForecast())
+      if (v.event.weather?.planned) wx.planned = clone(v.event.weather.planned)
+      wx.watch = clone(mockWatch)
+      await sleep(500)
+      return wx
+    }
+    return http('GET', `/events/${encodeURIComponent(id)}/weather`)
+  },
+
+  /** Make the venue assume a different hour's forecast. The plan goes stale until it is re-seated. */
+  async planForHour(id: string, hour: number): Promise<EventView> {
+    if (MOCK) {
+      const v = await mockState()
+      const h = (await mockForecast()).hours.find((x) => x.hour === hour)
+      if (!h) throw new ApiError(400, `No forecast for ${hourLabel(hour)}`)
+      await sleep(450)
+      mockApplyConditions(v, conditionsAt(h))
+      return mockOut(v)
+    }
+    return http('POST', `/events/${encodeURIComponent(id)}/weather/plan`, { hour })
+  },
+
+  /** Turn the hourly watch on (EventBridge Scheduler, optional SNS email alerts) or off. */
+  async setWatch(id: string, enabled: boolean, email?: string): Promise<WatchState> {
+    if (MOCK) {
+      await sleep(600)
+      if (!enabled) {
+        mockWatch = { ...mockWatch, enabled: false, schedule: null }
+        return clone(mockWatch)
+      }
+      const wx = await mockForecast()
+      const date = wx.date || '2026-12-23'
+      const next = new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10) + 1)).toISOString().slice(0, 10)
+      const from = String(Math.max(0, (wx.startHour ?? 19) - 2)).padStart(2, '0')
+      mockWatch = {
+        ...mockWatch, enabled: true,
+        schedule: { name: `baithak-watch-${id}`, from: `${date}T${from}:00+05:30`, to: `${next}T02:00+05:30`, every: '1 hour' },
+      }
+      const e = email?.trim()
+      if (e) {
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) || e.length > 120) throw new ApiError(400, "That email doesn't look right.")
+        const [user, domain] = e.split('@')
+        mockWatch.alertsTo = `${user.slice(0, 2)}***@${domain}`
+        mockWatch.alertsNote = 'Check your inbox and confirm the AWS subscription email to start getting alerts.'
+      }
+      return clone(mockWatch)
+    }
+    return http('POST', `/events/${encodeURIComponent(id)}/watch`, email ? { enabled, email } : { enabled })
+  },
+
+  /** Run one check now for a night hour. If someone vulnerable is affected, a minimal-move re-seat starts (jobId). */
+  async watchCheck(id: string, hour?: number): Promise<WatchCheck> {
+    if (MOCK) return mockWatchCheck(hour ?? 23)
+    return http('POST', `/events/${encodeURIComponent(id)}/watch/check`, hour == null ? {} : { hour })
   },
 }
 

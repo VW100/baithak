@@ -35,15 +35,104 @@ export interface PointFeature {
 }
 export type Feature = RectFeature | PointFeature
 
+export interface Wind { fromDeg: number; kmh: number; label: string }
+
+export interface VenueLocation { lat: number; lon: number; place: string }
+
 export interface Venue {
   name: string
   ambientC: number
   nightOf: string
-  wind: { fromDeg: number; kmh: number; label: string }
+  wind: Wind
   width: number
   height: number
   tables: Table[]
   features: Feature[]
+  location?: VenueLocation
+}
+
+// ---------- Night Watch (live forecast + hourly checks) ----------
+
+/** Hours use a "night clock": 23 = 11 pm, 24 = midnight, 25 = 1 am. */
+export interface ForecastHour {
+  time: string
+  hour: number
+  tempC: number
+  feelsC: number
+  windKmh: number
+  windFromDeg: number
+  visibilityM: number | null
+}
+
+/** What the seating assumes: that hour's feels-like temperature and wind. */
+export interface Conditions {
+  hour: number
+  time?: string
+  ambientC: number
+  wind: Wind
+  visibilityM?: number | null
+}
+
+export interface FogWarning { hour: number; visibilityM: number; text: string }
+
+export interface EventWeather {
+  date: string
+  startHour: number
+  endHour: number
+  planHour?: number
+  planned?: Conditions
+  hours?: ForecastHour[]
+  fog?: FogWarning | null
+  fetchedAt?: string
+  error?: string
+}
+
+export interface WatchLogEntry {
+  at: string
+  source: string
+  hour: number
+  changed: boolean
+  jobId: string | null
+  text: string
+}
+
+export interface WatchSchedule { name: string; from: string; to: string; every: string }
+
+export interface WatchState {
+  enabled: boolean
+  schedule: WatchSchedule | null
+  alertsTo: string | null
+  alertsNote: string | null
+  log: WatchLogEntry[] | null
+}
+
+export interface WeatherView {
+  location: VenueLocation | null
+  date: string | null
+  startHour: number
+  endHour: number
+  planned: Conditions
+  hours: ForecastHour[]
+  fog: FogWarning | null
+  watch?: WatchState
+  error?: string
+}
+
+export interface WatchReason { kind: 'colder' | 'wind' | string; text: string }
+export interface WatchImpact { kind: 'cold' | 'smoke' | string; table: string; guests: string[]; text: string }
+
+export interface WatchCheck {
+  changed: boolean
+  hour: number
+  reasons: WatchReason[]
+  impact: WatchImpact[]
+  conditions?: Conditions
+  planned?: Conditions
+  fog?: FogWarning | null
+  summary?: string
+  text?: string
+  jobId: string | null
+  log?: WatchLogEntry[]
 }
 
 export interface Guest {
@@ -155,6 +244,7 @@ export interface EventDoc {
   policies: Policies
   version: number
   isSample?: boolean
+  weather?: EventWeather
 }
 
 export interface EventView {
@@ -162,6 +252,7 @@ export interface EventView {
   derived: { tableMetrics: Record<string, TableMetric>; heatGrid: HeatGrid }
   plan: Plan | null
   scenarios: Scenario[]
+  watch?: WatchState
 }
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped'
