@@ -338,7 +338,8 @@ def r_heaters_apply(event, eid):
         raise HttpError(400, "positions must be a list of {x, y}")
     try:
         ev2 = heaters.apply(ev, pos)
-    except ValueError as e:
+        service.validate_venue(ev2["venue"])
+    except (ValueError, TypeError) as e:
         raise HttpError(400, str(e))
     ev2["version"] = ev["version"] + 1
     store.save_event(ev2, ev["version"])

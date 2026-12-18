@@ -60,7 +60,50 @@ class BadRequest(ValueError):
     pass
 
 
+FEATURE_TYPES = {"stage", "dj", "buffet", "washroom", "aisle", "ramp", "gate", "heater", "angithi"}
+
+
+def _num(v: Any, lo: float, hi: float, what: str) -> float:
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
+        raise BadRequest(f"{what} must be a number between {lo} and {hi}")
+    return float(v)
+
+
+def validate_venue(v: dict[str, Any]) -> None:
+    if not isinstance(v, dict):
+        raise BadRequest("venue must be an object")
+    W = _num(v.get("width"), 10, 400, "venue width")
+    H = _num(v.get("height"), 10, 400, "venue height")
+    _num(v.get("ambientC", 8), -20, 40, "ambientC")
+    tables = v.get("tables")
+    if not isinstance(tables, list) or not 1 <= len(tables) <= 300:
+        raise BadRequest("venue needs 1 to 300 tables")
+    ids = set()
+    for t in tables:
+        if not isinstance(t, dict) or not isinstance(t.get("id"), str) or t["id"] in ids:
+            raise BadRequest("every table needs a unique id")
+        ids.add(t["id"])
+        _num(t.get("x"), 0, W, "table x")
+        _num(t.get("y"), 0, H, "table y")
+        _num(t.get("seats"), 1, 30, "table seats")
+        _num(t.get("wheelchairSlots", 0), 0, 6, "wheelchair slots")
+        t["label"] = str(t.get("label") or t["id"])[:8]
+    feats = v.get("features", [])
+    if not isinstance(feats, list) or len(feats) > 200:
+        raise BadRequest("up to 200 venue features")
+    for f in feats:
+        if not isinstance(f, dict) or f.get("type") not in FEATURE_TYPES:
+            raise BadRequest("unknown venue feature type")
+        _num(f.get("x"), -5, W + 5, "feature x")
+        _num(f.get("y"), -5, H + 5, "feature y")
+        for k, hi in (("w", W), ("h", H), ("radius", 60), ("strength", 1.5), ("smokeRadius", 40), ("noiseRadius", 60)):
+            if k in f:
+                _num(f[k], 0, hi, f"feature {k}")
+        f["label"] = str(f.get("label") or f["type"])[:60]
+
+
 def validate_event(ev: dict[str, Any]) -> None:
+    validate_venue(ev["venue"])
     hids = {h["id"] for h in ev["households"]}
     tids = {t["id"] for t in ev["venue"]["tables"]}
     gids = set()
