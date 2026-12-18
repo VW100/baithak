@@ -43,7 +43,7 @@ function place(anchor: Box | undefined, cardH: number): { top: number; left: num
 }
 
 /** Coach marks: points at things, never clicks them. Arrow keys / Enter to move, Esc to leave. */
-export default function Tour({ steps, onClose }: { steps: TourStep[]; onClose: () => void }) {
+export default function Tour({ steps, onClose, link }: { steps: TourStep[]; onClose: () => void; link?: { label: string; onClick: () => void } }) {
   const [i, setI] = useState(0)
   const [boxes, setBoxes] = useState<Box[]>([])
   const [usingAlt, setUsingAlt] = useState(false)
@@ -104,6 +104,7 @@ export default function Tour({ steps, onClose }: { steps: TourStep[]; onClose: (
         </div>
         <h3 id="tour-title">{title}</h3>
         <p id="tour-body">{body}</p>
+        {last && link && <button className="btn-link tour-link" onClick={() => { onClose(); link.onClick() }}>{link.label}</button>}
         <div className="tour-dots" aria-hidden="true">{steps.map((_, k) => <i key={k} className={k === i ? 'is-on' : k < i ? 'is-past' : undefined} />)}</div>
         <div className="tour-actions">
           <button className="btn-link" onClick={close}>Skip tour</button>
@@ -146,6 +147,6 @@ export const PLANNER_TOUR: TourStep[] = [
   {
     targets: ['[data-tour="qr"]'],
     title: 'On the night',
-    body: 'Print the find-my-seat QR for the gate. Guests find their table (in Hindi too) and can ask for a wheelchair escort; cousins at the gate see it in the volunteer queue.',
+    body: 'Print the find-my-seat QR for the gate. Guests find their table (in Hindi too) and can ask for a wheelchair escort; cousins at the gate see it in the volunteer queue. And put the control room on a TV to watch the whole night.',
   },
 ]

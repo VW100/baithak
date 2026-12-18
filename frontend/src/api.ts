@@ -264,7 +264,12 @@ function mockWarmSwaps(v: EventView, only?: string[], prefer?: Set<string>) {
     byHH.set(g.household, [...(byHH.get(g.household) ?? []), gid])
   }
   const todo = only ?? [...byHH.entries()]
-    .filter(([, mem]) => mem.some((id) => isColdVulnerable(gm.get(id)!)) && m[plan.assignment[mem[0]]]?.feelsC < COZY_C)
+    .filter(([, mem]) => {
+      const t = m[plan.assignment[mem[0]]]
+      if (!t) return false
+      return (mem.some((id) => isColdVulnerable(gm.get(id)!)) && t.feelsC < COZY_C)
+        || (mem.some((id) => gm.get(id)!.needs.includes('smoke_sensitive')) && t.smoke >= SMOKE_LIMIT)   // asthma in the smoke
+    })
     .map(([hh]) => hh)
   const taken = new Set<string>()
   const moves: Move[] = []

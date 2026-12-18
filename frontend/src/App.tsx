@@ -7,6 +7,7 @@ import PrintCards from './pages/PrintCards'
 import Ushers from './pages/Ushers'
 import NewWedding from './pages/NewWedding'
 import SendTables from './pages/SendTables'
+import ControlRoom from './pages/ControlRoom'
 import Logo from './components/Logo'
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
     case 'ushers': return <Ushers id={route.id} />
     case 'new': return <NewWedding />
     case 'send': return <SendTables id={route.id} />
+    case 'live': return <ControlRoom id={route.id} />
     default:
       return (
         <div className="center-page">

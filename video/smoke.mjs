@@ -5,7 +5,7 @@ const post = (p, b) => fetch(API + p, { method: 'POST', headers: { 'content-type
 const { id } = await post('/events', { sample: true }); const { jobId } = await post(`/events/${id}/solve`, { mode: 'fresh' })
 for (let i = 0; i < 90; i++) { const s = await (await fetch(`${API}/jobs/${jobId}`)).json(); if (s.status !== 'RUNNING') break; await new Promise(r => setTimeout(r, 1000)) }
 const b = await chromium.launch(); const errs = [], over = []
-for (const path of ['/#/', '/#/new', `/#/e/${id}`, `/#/e/${id}/seat`, `/#/e/${id}/ushers`, `/#/e/${id}/send`, `/#/e/${id}/print`, `/#/e/${id}/caterer`])
+for (const path of ['/#/', '/#/new', `/#/e/${id}`, `/#/e/${id}/live`, `/#/e/${id}/seat`, `/#/e/${id}/ushers`, `/#/e/${id}/send`, `/#/e/${id}/print`, `/#/e/${id}/caterer`])
   for (const [w, h] of [[1366, 768], [390, 844]]) {
     const p = await b.newPage({ viewport: { width: w, height: h } })
     p.on('pageerror', e => errs.push(`${path}@${w} ${e}`)); p.on('console', m => { if (m.type() === 'error') errs.push(`${path}@${w} ${m.text()}`) })

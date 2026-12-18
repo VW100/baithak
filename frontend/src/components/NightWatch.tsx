@@ -5,7 +5,7 @@ import { heatColor } from '../lib/colors'
 import { fmtInt } from '../lib/format'
 import { dayLabel, FOG_M, fmtKmh, fmtVis, hasForecast, hourLabel, logTime, MIST_M, scheduleText, windLabel } from '../lib/weather'
 import PipelineStepper from './PipelineStepper'
-import { absoluteUrl } from '../lib/router'
+import { absoluteUrl, navigate } from '../lib/router'
 import { scrollBehavior } from '../lib/motion'
 
 interface Props {
@@ -465,6 +465,15 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
           <div className="nw-done is-undone"><b>↺ Seats from plan v{undone} are back</b><span>Saved as a new version, so the drill stays in plan history too.</span></div>
         )}
       </section>
+
+      <a className="nw-ushers nw-live-link" href={`#/e/${eventId}/live`} onClick={(e) => { e.preventDefault(); navigate(`/e/${eventId}/live`) }}>
+        <span className="nw-ico">📺</span>
+        <span>
+          <b>Open the control room</b>
+          <span>A big screen for the night: play the forecast hour by hour, see who'd feel it, and the escort queue live.</span>
+        </span>
+        <span className="nw-ushers-go">Open →</span>
+      </a>
 
       <a className="nw-ushers" href={absoluteUrl(`/e/${eventId}/ushers`)} target="_blank" rel="noreferrer">
         <span className="nw-ico">🙏</span>

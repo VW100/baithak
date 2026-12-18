@@ -218,6 +218,7 @@ export default function Planner({ id }: { id: string }) {
           <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/print`)} disabled={!plan} title="Printable table cards">⎙ <span className="ta-long">Table cards</span><span className="ta-short">Cards</span></button>
           <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/caterer`)} disabled={!plan} title="Diets per table, high chairs and chai rounds">🍲 <span className="ta-long">Caterer sheet</span><span className="ta-short">Caterer</span></button>
           <MoreMenu items={[
+            { icon: '📺', label: 'Control room', hint: 'Big screen for the night: play the forecast hour by hour', onClick: () => navigate(`/e/${id}/live`) },
             { icon: '✉', label: 'Send everyone their table', hint: 'One WhatsApp per family', onClick: () => navigate(`/e/${id}/send`), disabled: !plan },
             { icon: '🙏', label: 'Volunteer queue ↗', hint: 'Escort requests from the gate', href: absoluteUrl(`/e/${id}/ushers`), disabled: !plan },
             { icon: '✦', label: 'Take the tour', hint: 'Six stops, two minutes', onClick: () => setTour(true) },
@@ -357,7 +358,8 @@ export default function Planner({ id }: { id: string }) {
       </aside>
 
       {qr && <QrModal eventId={id} eventName={view.event.name} onClose={() => setQr(false)} />}
-      {tour && <Tour steps={PLANNER_TOUR} onClose={() => { setTour(false); dismissTourOffer() }} />}
+      {tour && <Tour steps={PLANNER_TOUR} onClose={() => { setTour(false); dismissTourOffer() }}
+        link={{ label: 'Open the control room →', onClick: () => navigate(`/e/${id}/live`) }} />}
       {/* stays mounted while closed, so a half-read inbox is still there when you come back */}
       <div hidden={!inbox}>
         <InboxModal key={inboxKey} eventId={id} onClose={() => setInbox(false)}
