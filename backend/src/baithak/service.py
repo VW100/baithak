@@ -156,3 +156,34 @@ def seat_lookup(ev: dict[str, Any], plan: dict[str, Any] | None, q: str) -> dict
             if len(out["matches"]) >= 8:
                 break
     return out
+
+
+def event_from_venue(body: dict[str, Any]) -> dict[str, Any]:
+    """A new wedding on a venue read from a photo, with the demo guest list (or the host's own)."""
+    venue = body["venue"]
+    if not venue.get("tables"):
+        raise BadRequest("The venue has no tables")
+    ev = sample.sample_event()
+    ev["venue"] = venue
+    ev["name"] = (body.get("name") or "Our winter wedding")[:80]
+    date = body.get("date") or ev["weather"]["date"]
+    ev["subtitle"] = f"Reception · {date} · 7 pm onwards"
+    ev["weather"] = {"date": date, "startHour": 19, "endHour": 23, "planHour": 21}
+    if body.get("guests") and body.get("households"):
+        ev["guests"], ev["households"], ev["rules"] = body["guests"], body["households"], body.get("rules", [])
+    else:
+        # the demo families come along; their two VIP pins move to this venue's front tables
+        vip = [t["id"] for t in venue["tables"] if t.get("vip")] or [t["id"] for t in venue["tables"][:2]]
+        pins = [r for r in ev["rules"] if r["type"] == "pin"]
+        for r, tid in zip(pins, vip + vip):
+            r["table"] = tid
+    if body.get("place"):
+        try:
+            loc = weather.geocode(str(body["place"])[:80])
+            if loc:
+                ev["venue"]["location"] = loc
+        except Exception:  # noqa: BLE001 - no forecast is fine, the venue still works
+            pass
+    validate_event(ev)
+    ev.update({"id": new_event_id(), "version": 1, "createdAt": now_iso(), "isSample": False})
+    return with_weather(ev) if ev["venue"].get("location") else ev

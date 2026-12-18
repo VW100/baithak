@@ -120,3 +120,15 @@ def hour_label(hour: int) -> str:
 def coldest(hours: list[dict], start: int, end: int) -> dict | None:
     window = [h for h in hours if start <= h["hour"] <= end]
     return min(window, key=lambda h: h["feelsC"]) if window else None
+
+
+def geocode(place: str) -> dict[str, Any] | None:
+    """Town/city name -> {lat, lon, place} (Open-Meteo geocoding, India first)."""
+    q = urllib.parse.urlencode({"name": place.split(",")[0].strip(), "count": 5, "language": "en", "format": "json"})
+    res = _get(f"https://geocoding-api.open-meteo.com/v1/search?{q}").get("results") or []
+    res.sort(key=lambda r: (r.get("country_code") != "IN", -(r.get("population") or 0)))
+    if not res:
+        return None
+    r = res[0]
+    return {"lat": round(r["latitude"], 3), "lon": round(r["longitude"], 3),
+            "place": ", ".join(x for x in (r.get("name"), r.get("admin1")) if x)}

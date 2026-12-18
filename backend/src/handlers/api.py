@@ -12,7 +12,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
-from baithak import changes, heaters, nightwatch, nova, scoring, service, store
+from baithak import changes, heaters, layout, nightwatch, nova, scoring, service, store
 
 sfn = boto3.client("stepfunctions")
 SM_ARN = os.environ.get("STATE_MACHINE_ARN", "")
@@ -75,6 +75,7 @@ ROUTES: list[tuple[str, re.Pattern, str]] = [
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/heaters/plan$"), "heaters_plan"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/heaters/apply$"), "heaters_apply"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/inbox$"), "inbox"),
+    ("POST", re.compile(r"^/ai/venue$"), "ai_venue"),
     ("GET", re.compile(r"^/health$"), "health"),
 ]
 
@@ -113,7 +114,12 @@ def r_health(event):
 
 def r_create_event(event):
     b = _body(event)
-    ev = service.event_from_sample() if b.get("sample") else service.event_from_body(b)
+    if b.get("sample"):
+        ev = service.event_from_sample()
+    elif b.get("fromPhoto"):
+        ev = service.event_from_venue(b)
+    else:
+        ev = service.event_from_body(b)
     store.put_event(ev)
     return resp(201, {"id": ev["id"]})
 
@@ -360,3 +366,33 @@ def r_inbox(event, eid):
     if len(text) > 6000:
         raise HttpError(400, "Paste up to 6,000 characters at a time")
     return resp(200, nova.parse_inbox(ev, text or None, data, fmt))
+
+
+# --- Venue from a photo ----------------------------------------------------------------------
+
+def r_ai_venue(event):
+    b = _body(event)
+    img = b.get("image") or {}
+    fmt = str(img.get("format", "")).lower().replace("jpg", "jpeg")
+    if fmt not in IMAGE_FORMATS:
+        raise HttpError(400, "Send a PNG or JPEG photo of the layout")
+    try:
+        data = base64.b64decode(img.get("data", ""), validate=True)
+    except Exception:
+        raise HttpError(400, "Photo data isn't valid base64")
+    if len(data) > 3_800_000:
+        raise HttpError(413, "Photo is too large; please use one under 3.5 MB")
+    w, h = b.get("widthM"), b.get("heightM")
+    for v in (w, h):
+        if v is not None and (not isinstance(v, (int, float)) or not 10 <= v <= 300):
+            raise HttpError(400, "Lawn size must be 10 to 300 metres")
+    raw = nova.parse_venue(data, fmt)
+    venue = layout.build_venue(raw, (b.get("name") or "Our venue")[:60], w, h)
+    seats = sum(t["seats"] for t in venue["tables"])
+    kinds = {}
+    for f in venue["features"]:
+        kinds[f["type"]] = kinds.get(f["type"], 0) + 1
+    return resp(200, {"venue": venue, "derived": service.derived({"venue": venue}),
+                      "stats": {"tables": len(venue["tables"]), "seats": seats, "features": kinds,
+                                "accessibleTables": sum(1 for t in venue["tables"] if t["accessible"])},
+                      "notes": raw.get("notes", "")})

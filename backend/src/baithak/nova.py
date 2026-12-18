@@ -326,3 +326,42 @@ def _person(x: dict) -> dict:
     age = x.get("age") if x.get("age") in ("elder", "adult", "teen", "child", "infant") else "adult"
     return {"name": (x.get("name") or "Guest")[:60], "age": age,
             "needs": [n for n in x.get("needs", []) if n in ok_needs], "relation": (x.get("relation") or "")[:60]}
+
+
+# --- venue layout from a photo or sketch ------------------------------------------------
+
+VENUE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "widthM": {"type": "number", "description": "lawn width in metres if written on the sketch, else your best estimate"},
+        "heightM": {"type": "number", "description": "lawn depth in metres if written, else your best estimate"},
+        "seatsPerTable": {"type": "integer", "description": "if the sketch says e.g. '10 seater', else 10"},
+        "tables": {"type": "array", "items": {"type": "object", "properties": {
+            "label": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
+        }, "required": ["x", "y"]}},
+        "features": {"type": "array", "items": {"type": "object", "properties": {
+            "type": {"type": "string", "enum": ["stage", "dj", "buffet", "washroom", "aisle", "gate", "heater", "angithi", "ramp"]},
+            "label": {"type": "string"},
+            "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"},
+        }, "required": ["type", "x", "y"]}},
+        "notes": {"type": "string"},
+    },
+    "required": ["tables", "features"],
+}
+
+VENUE_SYSTEM = """You read a photo of a hand-drawn or printed wedding lawn layout (the kind a tent house or decorator sketches) and return it as data.
+Coordinates: use the LAWN BOUNDARY rectangle as the frame. x = 0 at its left edge, 1 at its right edge; y = 0 at its top edge, 1 at its bottom edge. Give the CENTRE of each round table. For rectangular things (stage, DJ, buffet, toilets/washroom, paved path/aisle) give x, y of their CENTRE and w, h (their width and height) as fractions of the lawn. Gates are openings in the boundary or labelled entrances: give the point on the boundary. Heaters (sun marks, 'H', 'heater') and angithi/bonfire are points.
+List EVERY table you can see (count carefully, row by row) with its written number as label. Read the lawn size from dimension labels like '56 m' if present."""
+
+
+def parse_venue(image: bytes, image_format: str, model_id: str | None = None) -> dict[str, Any]:
+    global MODEL_ID
+    old = MODEL_ID
+    if model_id:
+        MODEL_ID = model_id
+    try:
+        return _call_tool(VENUE_SYSTEM, [{"text": "Here is the layout. Return every table and feature."},
+                                         {"image": {"format": image_format, "source": {"bytes": image}}}],
+                          "emit_venue", VENUE_SCHEMA, max_tokens=6000)
+    finally:
+        MODEL_ID = old

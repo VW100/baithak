@@ -98,3 +98,12 @@ Examples: `frontend/public/mock/heaters_plan.json`, `event_after_heaters.json`.
 | `POST /events/{id}/solve` | `{mode:'repair', changes:[change, …]}` | `202 {jobId}`: applies the approved proposals' `change` objects in order, then re-seats with minimal moves. `change` is one of `{remove:{match}}`, `{update:{match, addNeeds}}`, `{addTo:{household, guests}}`, `{add:{household:{label, side}, guests}}`. |
 
 Examples: `frontend/public/mock/inbox.json`, `event_after_inbox.json`; demo screenshot `video/assets/family_group_chat.png`.
+
+## Venue from a photo (tent-house sketch → venue)
+
+| Method & path | Body | Returns |
+|---|---|---|
+| `POST /ai/venue` | `{image:{format:'jpeg'\|'png', data: base64 ≤3.5 MB}, name?, widthM?, heightM?}` | `{venue: Venue, derived:{tableMetrics, heatGrid}, stats:{tables, seats, features:{type:count}, accessibleTables}, notes}` (Amazon Nova reads the drawing; tables snap to rows/columns, rectangles get sizes, gates sit on the boundary, tables beside the paved path get wheelchair spots, the two nearest the stage are VIP). ~8 s |
+| `POST /events` | `{fromPhoto:true, venue, name?, place?: "Ludhiana", date?: "2026-12-26", guests?, households?, rules?}` | `201 {id}`. Without guests the demo families come along (their VIP pins move to this venue's front tables). `place` is geocoded so Night Watch gets that town's forecast. |
+
+Examples: `frontend/public/mock/venue_from_photo.json`; demo sketch `video/assets/layout_sketch.jpg`.
