@@ -232,7 +232,7 @@ Resources:
               Payload: { action: check, eventId.$: $.eventId }
             ResultSelector: { ok.$: $.Payload.ok, conflicts.$: $.Payload.conflicts }
             ResultPath: $.check
-            Retry: [{ ErrorEquals: [Lambda.ServiceException, Lambda.TooManyRequestsException], MaxAttempts: 2 }]
+            Retry: [{ ErrorEquals: [Lambda.ServiceException, Lambda.TooManyRequestsException], MaxAttempts: 5, IntervalSeconds: 2, BackoffRate: 2, JitterStrategy: FULL }]
             Next: Feasible?
           Feasible?:
             Type: Choice
@@ -276,7 +276,15 @@ Resources:
                     objective.$: $.Payload.objective
                     conflicts.$: $.Payload.conflicts
                   TimeoutSeconds: 150
-                  Retry: [{ ErrorEquals: [Lambda.ServiceException, Lambda.TooManyRequestsException], MaxAttempts: 3, IntervalSeconds: 2 }]
+                  Retry:
+                    - { ErrorEquals: [Lambda.TooManyRequestsException], MaxAttempts: 6, IntervalSeconds: 2, BackoffRate: 2, JitterStrategy: FULL }
+                    - { ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException], MaxAttempts: 3, IntervalSeconds: 2 }
+                  Catch: [{ ErrorEquals: [States.ALL], ResultPath: $.error, Next: Run failed }]
+                  End: true
+                Run failed:
+                  Type: Pass
+                  Comment: One busy or failed run doesn't sink the job; the score step keeps the best of the others.
+                  Parameters: { ok: false, seed.$: $.seed, strategy.$: $.strategy, status: ERROR, objective: null, conflicts: [] }
                   End: true
             ResultPath: $.candidates
             Next: Score & explain
@@ -295,6 +303,7 @@ Resources:
                 candidates.$: $.candidates
             ResultSelector: { ok.$: $.Payload.ok, planVersion.$: $.Payload.planVersion, score.$: $.Payload.score, conflicts.$: $.Payload.conflicts }
             ResultPath: $.score
+            Retry: [{ ErrorEquals: [Lambda.ServiceException, Lambda.TooManyRequestsException], MaxAttempts: 5, IntervalSeconds: 2, BackoffRate: 2, JitterStrategy: FULL }]
             Next: Solved?
           Solved?:
             Type: Choice

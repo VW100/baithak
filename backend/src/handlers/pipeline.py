@@ -23,6 +23,8 @@ def handler(event: dict, context: Any) -> dict:
         good = [c for c in cands if c.get("ok")]
         if not good:
             conflicts = next((c["conflicts"] for c in cands if c.get("conflicts")), [])
+            if not conflicts:  # every run errored (e.g. the account was busy): fail the job, the UI offers a retry
+                raise RuntimeError("All solver runs failed; please try again")
             return {"ok": False, "planVersion": None, "score": None, "conflicts": conflicts}
         best = max(good, key=lambda c: c.get("objective") or 0)
         draft = store.get_draft(eid, f"{event['jobId']}#{best['seed']}")
