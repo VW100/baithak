@@ -82,10 +82,12 @@ def main() -> None:
             tail = s["out"] - (s["talk"] + 1.0)
             if tail <= 1.0 or over <= 0:
                 continue
-            save = min(tail / 2, over)
-            s["fast_from"] = s["end"] - 2 * save   # last 2*save seconds play at 2x
-            s["out"] -= save
-            over -= save
+            # play the silent tail at up to 3x: a tail of length L at speed k saves L*(1-1/k)
+            k = min(3.0, max(1.5, tail / max(0.1, tail - over)))
+            L = min(tail, over * k / (k - 1))
+            s["fast_from"], s["speed"] = s["end"] - L, k
+            s["out"] -= L * (1 - 1 / k)
+            over -= L * (1 - 1 / k)
     print("scene lengths:", {s["id"]: round(s["out"], 1) for s in scenes}, "total", round(total(), 1))
 
     inputs = ["-i", a.main, "-i", a.guest, "-i", a.volunteer, "-i", a.console,
@@ -106,12 +108,30 @@ def main() -> None:
         if "fast_from" in s:
             fl.append(f"[m{k}]trim=start={s['start']:.3f}:end={s['fast_from']:.3f},setpts=PTS-STARTPTS,fps={F}[p{k}]")
             parts.append(f"[p{k}]"); k += 1
-            fl.append(f"[m{k}]trim=start={s['fast_from']:.3f}:end={s['end']:.3f},setpts=(PTS-STARTPTS)/2,fps={F}[p{k}]")
+            fl.append(f"[m{k}]trim=start={s['fast_from']:.3f}:end={s['end']:.3f},setpts=(PTS-STARTPTS)/{s['speed']:.3f},fps={F}[p{k}]")
             parts.append(f"[p{k}]"); k += 1
         else:
             fl.append(f"[m{k}]trim=start={s['start']:.3f}:end={s['end']:.3f},setpts=PTS-STARTPTS,fps={F}[p{k}]")
             parts.append(f"[p{k}]"); k += 1
-    fl.append("".join(parts) + f"concat=n={len(parts)}:v=1:a=0,scale=1920:1080,setsar=1,format=yuv420p[v0]")
+    fl.append("".join(parts) + f"concat=n={len(parts)}:v=1:a=0,scale=1920:1080,setsar=1,format=yuv420p[v0raw]")
+    # scene captions: feature + AWS service, fading in a beat after each scene starts
+    main_len = sum(s["out"] for s in scenes)
+    cap_in, prev, t_cap = [], "v0raw", 0.0
+    for s in scenes:
+        cap = ASSETS / f"cap_{s['id']}.png"
+        if cap.exists():
+            st, en = t_cap + 1.2, t_cap + min(7.0, s["out"] - 0.6)
+            cap_in.append((cap, st, en))
+        t_cap += s["out"]
+    cap_base = 8 + len(order)
+    for k, (cap, st, en) in enumerate(cap_in):
+        inputs += ["-loop", "1", "-framerate", str(F), "-t", f"{main_len:.3f}", "-i", str(cap)]
+        fl.append(f"[{cap_base + k}:v]format=rgba,fade=t=in:st={st:.2f}:d=0.4:alpha=1,fade=t=out:st={en:.2f}:d=0.5:alpha=1[cap{k}]")
+        nxt = "v0" if k == len(cap_in) - 1 else f"vc{k}"
+        fl.append(f"[{prev}][cap{k}]overlay=x=(W-w)/2:y=H-h-28:enable='between(t,{st:.2f},{en + 0.5:.2f})'[{nxt}]")
+        prev = nxt
+    if not cap_in:
+        fl.append("[v0raw]null[v0]")
     # two phones: guest left, volunteer right (each 780x1688 -> 440x952)
     fl += [f"[1:v]trim=start={skip:.3f}:duration={phone_len:.3f},setpts=PTS-STARTPTS,fps={F},scale=440:952[g]",
            f"[2:v]trim=start={skip:.3f}:duration={phone_len:.3f},setpts=PTS-STARTPTS,fps={F},scale=440:952[u]",

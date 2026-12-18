@@ -32,9 +32,9 @@ if (WHAT !== 'phones') {
   const t0 = Date.now(), now = () => (Date.now() - t0) / 1000
   const wait = (s) => p.waitForTimeout(s * 1000)
   const move = (x, y, ms = 700) => p.mouse.move(x, y, { steps: Math.max(6, Math.round(ms / 45)) })
-  async function center(loc) { const b = await loc.boundingBox(); if (!b) throw new Error('no box'); return [b.x + b.width / 2, b.y + b.height / 2] }
+  async function center(loc) { const b = await loc.boundingBox({ timeout: 4000 }); if (!b) throw new Error('no box'); return [b.x + b.width / 2, b.y + b.height / 2] }
   async function click(loc, ms = 650) {
-    try { await loc.scrollIntoViewIfNeeded({ timeout: 8000 }); const [x, y] = await center(loc); await move(x, y, ms); await wait(0.12)
+    try { await loc.scrollIntoViewIfNeeded({ timeout: 4000 }); const [x, y] = await center(loc); await move(x, y, ms); await wait(0.12)
       await p.mouse.down(); await wait(0.07); await p.mouse.up() } catch (e) { log.errs.push(String(e).slice(0, 160)) }
   }
   async function hover(loc, ms = 700) { try { const [x, y] = await center(loc); await move(x, y, ms) } catch (e) { log.errs.push(String(e).slice(0, 160)) } }
@@ -99,7 +99,10 @@ if (WHAT !== 'phones') {
     await click(btn(/Plan heaters|Plan again/), 800)
     await until(() => /fewer than today|in the right spots|fix that|right number/.test(document.body.innerText), 60); await wait(1.2)
     await click(btn(/Compare with today/), 900); await wait(2.0)
-    await hover(btn(/Use these \d+ heaters/), 900); await wait(1.0)
+    await move(1730, 420, 900); await wait(1.0)
+    // what the screen showed, so the heater narration can quote the same numbers
+    const eid = (p.url().match(/ev_[0-9a-f]+/) || [''])[0]
+    if (eid) writeFileSync(`${OUT}/heaters.json`, JSON.stringify(await post(`/events/${eid}/heaters/plan`, { pricePerHeater: 2000 })))
   })
   await seg('s7', async () => {
     await p.goto(URL + '/#/new', { waitUntil: 'networkidle' }); await wait(1.0)
@@ -127,7 +130,7 @@ if (WHAT !== 'desktop') {
   await g.waitForTimeout(800)
   await g.locator('input').first().tap(); await g.keyboard.type('Kamla Devi', { delay: 100 })
   await g.waitForSelector('text=/Table\\s*\\d+/', { timeout: 15000 }); await g.waitForTimeout(800)
-  try { await g.getByRole('button', { name: /हिंदी/ }).first().tap() } catch (e) { log.errs.push('hindi ' + e) }
+  try { await g.locator('.lang-toggle button[lang="hi"]').first().tap({ timeout: 4000 }) } catch (e) { log.errs.push('hindi ' + e) }
   // the Hindi voice line itself: same request the button makes, saved for the soundtrack
   const say = await post(`/events/${id}/say`, { guestId: 'G004', lang: 'hi' })
   writeFileSync(`${OUT}/say_hi.mp3`, Buffer.from(say.audio, 'base64'))
@@ -135,7 +138,7 @@ if (WHAT !== 'desktop') {
   try { await g.locator('.say-btn').scrollIntoViewIfNeeded(); await g.locator('.say-btn').tap() } catch (e) { log.errs.push('say ' + e) }
   log.phones.say = since()
   await g.waitForTimeout(5200)
-  try { await g.getByRole('button', { name: /English/ }).first().tap() } catch {}
+  try { await g.locator('.lang-toggle button').first().tap({ timeout: 3000 }) } catch {}
   await g.waitForTimeout(400)
   try { await g.getByText(/Need help getting there/).first().scrollIntoViewIfNeeded(); await g.waitForTimeout(400) } catch {}
   try { await g.getByText(/Wheelchair escort/i).first().tap() } catch (e) { log.errs.push('wheelchair ' + e) }
