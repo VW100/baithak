@@ -117,3 +117,12 @@ Examples: `frontend/public/mock/venue_from_photo.json`; demo sketch `video/asset
 | `POST /events/{id}/help/{requestId}` | `{status:'on_the_way'\|'done'\|'open', by?: volunteer name}` | `HelpRequest` |
 
 Guests now also carry `diet: 'veg'\|'jain'\|'nonveg'\|'baby'` (demo data; parsed from guest lists when mentioned). Example: `frontend/public/mock/help_queue.json`.
+
+## Plan history / undo
+
+| Method & path | Body | Returns |
+|---|---|---|
+| `GET /events/{id}/plans` | | `{plans:[{version, createdAt, mode:'fresh'\|'repair'\|'manual', changeSummary, status, score, moves, newlySeated, eventVersion, current}]}` newest first |
+| `POST /events/{id}/plans/{version}/restore` | | same as GET event: a NEW plan version copying that plan's seats, re-scored against the current guest list (guests added since then show as unseated: re-seat with minimal moves to place them) |
+
+Example: `frontend/public/mock/plans.json`.

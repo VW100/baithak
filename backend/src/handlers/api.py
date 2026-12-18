@@ -79,6 +79,8 @@ ROUTES: list[tuple[str, re.Pattern, str]] = [
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/help$"), "help_request"),
     ("GET", re.compile(r"^/events/(ev_[0-9a-f]{8})/help$"), "help_queue"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/help/([0-9a-f]{10})$"), "help_update"),
+    ("GET", re.compile(r"^/events/(ev_[0-9a-f]{8})/plans$"), "plans"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/plans/(\d{1,5})/restore$"), "plan_restore"),
     ("GET", re.compile(r"^/health$"), "health"),
 ]
 
@@ -426,3 +428,33 @@ def r_help_update(event, eid, rid):
         return resp(200, escort.update(eid, rid, str(b.get("status", "")), str(b.get("by", ""))))
     except ValueError as e:
         raise HttpError(400, str(e))
+
+
+# --- Plan history / undo --------------------------------------------------------------------
+
+def r_plans(event, eid):
+    _, latest = _load(eid)
+    out = []
+    for p in sorted(store.list_plans(eid), key=lambda p: -p["version"]):
+        out.append({"version": p["version"], "createdAt": p["createdAt"], "mode": p["mode"],
+                    "changeSummary": p.get("changeSummary"), "status": p.get("status"),
+                    "score": p["evaluation"]["score"], "moves": len(p.get("moves", [])),
+                    "newlySeated": len(p.get("newlySeated", [])), "eventVersion": p.get("eventVersion"),
+                    "current": p["version"] == latest})
+    return resp(200, {"plans": out})
+
+
+def r_plan_restore(event, eid, version):
+    ev, latest = _load(eid)
+    old = store.get_plan(eid, int(version))
+    if not old:
+        raise HttpError(404, "No such plan version")
+    guests = {g["id"] for g in ev["guests"] if g.get("rsvp", "yes") == "yes"}
+    tables = {t["id"] for t in ev["venue"]["tables"]}
+    assignment = {g: t for g, t in old["assignment"].items() if g in guests and t in tables}
+    v = store.next_plan_version(eid)
+    plan = service.make_plan(ev, {"assignment": assignment, "status": "RESTORED"}, version=v, mode="manual",
+                             change_summary=f"Restored plan v{old['version']}")
+    store.put_plan(eid, plan)
+    store.set_latest_plan(eid, v)
+    return resp(200, _view(eid))

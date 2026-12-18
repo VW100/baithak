@@ -123,3 +123,8 @@ def list_help(eid: str) -> list[dict[str, Any]]:
 def get_help(eid: str, rid: str) -> dict[str, Any] | None:
     it = table().get_item(Key={"PK": _pk(eid), "SK": f"HELP#{rid}"}).get("Item")
     return json.loads(it["doc"]) if it else None
+
+
+def list_plans(eid: str) -> list[dict[str, Any]]:
+    r = table().query(KeyConditionExpression=Key("PK").eq(_pk(eid)) & Key("SK").begins_with("PLAN#"))
+    return [json.loads(i["doc"]) for i in r.get("Items", [])]

@@ -1,0 +1,28 @@
+{
+ "plans": [
+  {
+   "version": 2,
+   "createdAt": "2026-12-18T12:02:06+00:00",
+   "mode": "repair",
+   "changeSummary": "Added Gupta family (Kanpur) (6 guests)",
+   "status": "OPTIMAL",
+   "score": 98,
+   "moves": 6,
+   "newlySeated": 6,
+   "eventVersion": 2,
+   "current": true
+  },
+  {
+   "version": 1,
+   "createdAt": "2026-12-18T12:01:56+00:00",
+   "mode": "fresh",
+   "changeSummary": null,
+   "status": "FEASIBLE",
+   "score": 98,
+   "moves": 0,
+   "newlySeated": 0,
+   "eventVersion": 1,
+   "current": false
+  }
+ ]
+}
