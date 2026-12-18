@@ -22,3 +22,6 @@ SUBMISSION.md
 video/narration/
 video/tmp2/
 WORKPLAN.md
+video/node_modules/
+video/.venv/
+video/rec/

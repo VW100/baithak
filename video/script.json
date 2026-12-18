@@ -1,20 +1,47 @@
 [
- {"id": "s1", "scene": "Landing page",
-  "text": "December is shaadi season, and a lot of receptions happen on open lawns at night. Baithak plans the seating for that cold night, and then it looks after the night itself."},
- {"id": "s2", "scene": "Venue heat map (Amritsar, real forecast)",
-  "text": "This demo wedding is in Amritsar on the twenty-third, using that night's real forecast. Heaters, angithis, the open side gate and the wind turn the lawn into a heat map, so every table gets a feels-like temperature."},
- {"id": "s3", "scene": "Seat everyone: Step Functions + three CP-SAT runs",
-  "text": "Seat everyone starts an AWS Step Functions pipeline. Three CP-SAT optimisers race in parallel on Lambda, and the best plan wins. Families stay together, feuds stay apart, and every elder and baby gets a warm table. Click on Dadi to see why she's sitting there."},
- {"id": "s4", "scene": "RSVP inbox: WhatsApp screenshot read by Nova",
-  "text": "Then the family WhatsApp group gets busy. I drop in a screenshot, and Amazon Nova reads the Hinglish. Bua's mother-in-law is coming and needs a walker, Kunal can't make it, and Pinky has a cough, so keep her away from the smoke. I approve, and only the people affected move."},
- {"id": "s5", "scene": "Night Watch: 11 pm check",
-  "text": "On the night, Night Watch checks the forecast every hour using EventBridge Scheduler. By eleven it will feel about three degrees colder, so the groom's Nani and her baby grandson would lose their cozy table. Baithak moves just them, and emails the host through SNS."},
- {"id": "s6", "scene": "Heater planner",
-  "text": "Do we even have enough heaters? The tent house placed nine by feel, which leaves thirty-two guests in the cold at eleven. Eight in the right spots leave nobody chilly, and cost less."},
- {"id": "s7", "scene": "Venue from a photo",
-  "text": "Every lawn is different, so you can start from a photo of the tent house's sketch. Nova turns it into a venue you can seat right away."},
- {"id": "s8", "scene": "Find my seat + escort (phone)",
-  "text": "Guests scan a QR code at the gate to find their table, and can ask for a wheelchair escort. Volunteers see the queue on their phones."},
- {"id": "s9", "scene": "AWS architecture + console + end card",
-  "text": "It all runs on AWS. Amplify, API Gateway and Lambda, Step Functions, EventBridge Scheduler and SNS, DynamoDB, and Amazon Nova on Bedrock, with Strands Agents for the chat assistant. Baithak: keep Dadi warm, keep the uncles apart."}
+ {
+  "id": "s1",
+  "scene": "Landing page",
+  "text": "December is shaadi season, and a lot of receptions happen on open lawns at night. Baithak plans the seating for that cold night, and then it looks after the night itself."
+ },
+ {
+  "id": "s2",
+  "scene": "Venue heat map (Amritsar, real forecast)",
+  "text": "This demo wedding is in Amritsar on the twenty-third, using that night's real forecast. Heaters, angithis, the open side gate and the wind turn the lawn into a heat map, so every table gets a feels-like temperature."
+ },
+ {
+  "id": "s3",
+  "scene": "Seat everyone: Step Functions + three CP-SAT runs",
+  "text": "Seat everyone starts an AWS Step Functions pipeline. Three CP-SAT optimisers race in parallel on Lambda, and the best plan wins. Families stay together, feuds stay apart, and every elder and baby gets a warm table. Click on Dadi to see why she's sitting there."
+ },
+ {
+  "id": "s4",
+  "scene": "RSVP inbox: WhatsApp screenshot read by Nova",
+  "text": "Then the family WhatsApp group gets busy. I drop in a screenshot, and Amazon Nova reads the Hinglish. Bua's mother-in-law is coming and needs a walker, Kunal can't make it, and Pinky has a cough, so keep her away from the smoke. I approve, and only the people affected move."
+ },
+ {
+  "id": "s5",
+  "scene": "Night Watch: watch on, 3°C-colder drill at 11 pm",
+  "text": "On the night, Night Watch checks the real forecast every hour, using EventBridge Scheduler. Here I run a drill: what if it's three degrees colder at eleven? The groom's Nani and her baby grandson would lose their cozy table, so Baithak moves just them, and emails the host through SNS."
+ },
+ {
+  "id": "s6",
+  "scene": "Heater planner",
+  "text": "Do we even have enough heaters? The tent house placed nine by feel, which leaves thirty-two guests in the cold at eleven. Eight in the right spots leave nobody chilly, and cost less."
+ },
+ {
+  "id": "s7",
+  "scene": "Venue from a photo",
+  "text": "Every lawn is different, so you can start from a photo of the tent house's sketch. Nova turns it into a venue you can seat right away."
+ },
+ {
+  "id": "s8",
+  "scene": "Find my seat + escort (phone)",
+  "text": "Guests scan a QR code at the gate to find their table, and can ask for a wheelchair escort. Volunteers see the queue on their phones."
+ },
+ {
+  "id": "s9",
+  "scene": "AWS architecture + console + end card",
+  "text": "It all runs on AWS. Amplify, API Gateway and Lambda, Step Functions, EventBridge Scheduler and SNS, DynamoDB, and Amazon Nova on Bedrock, with Strands Agents for the chat assistant. Baithak: keep Dadi warm, keep the uncles apart."
+ }
 ]
