@@ -35,6 +35,19 @@ def apply_change(event: dict, change: dict[str, Any]) -> tuple[dict, str]:
                                  "age": g.get("age", "adult"), "needs": list(g.get("needs", [])),
                                  "relation": g.get("relation", ""), "rsvp": "yes", "late": True})
         return ev, f"Added {hh['label']} ({len(add['guests'])} guests)"
+    if "addTo" in change:
+        add = change["addTo"]
+        hh = next((h for h in ev["households"] if h["id"] == add.get("household")), None)
+        if not hh:
+            raise ValueError(f"No family {add.get('household')!r}")
+        names = []
+        for g in add["guests"]:
+            gid = _next_id("G", [x["id"] for x in ev["guests"]])
+            ev["guests"].append({"id": gid, "name": g["name"], "household": hh["id"], "side": hh["side"],
+                                 "age": g.get("age", "adult"), "needs": list(g.get("needs", [])),
+                                 "relation": g.get("relation", ""), "rsvp": "yes", "late": True})
+            names.append(g["name"])
+        return ev, f"{', '.join(names)} joining {hh['label']}"
     if "update" in change:
         up = change["update"]
         g = find_guest(ev, up["match"])
@@ -56,3 +69,16 @@ def apply_change(event: dict, change: dict[str, Any]) -> tuple[dict, str]:
         g["rsvp"] = "no"
         return ev, f"{g['name']} can't make it"
     raise ValueError("Unknown change")
+
+
+def apply_many(event: dict, items: list[dict[str, Any]]) -> tuple[dict, str]:
+    """Apply several changes in order; the summary lists them all."""
+    if not items:
+        raise ValueError("No changes to apply")
+    if len(items) > 25:
+        raise ValueError("Up to 25 changes at a time")
+    ev, parts = event, []
+    for ch in items:
+        ev, summary = apply_change(ev, ch)
+        parts.append(summary)
+    return ev, "; ".join(parts)

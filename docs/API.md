@@ -89,3 +89,12 @@ Sizes patio heaters for the coldest forecast hour of the event (`design`), addin
 | `POST /events/{id}/heaters/apply` | `{positions:[{x,y}]}` | same as GET event: venue now has exactly these patio heaters (angithis kept); version bumps, so re-seat |
 
 Examples: `frontend/public/mock/heaters_plan.json`, `event_after_heaters.json`.
+
+## RSVP inbox (WhatsApp messages or a screenshot)
+
+| Method & path | Body | Returns |
+|---|---|---|
+| `POST /events/{id}/inbox` | `{text?: string (≤6000 chars), image?: {format:'png'\|'jpeg'\|'webp', data: base64 (≤3.5 MB decoded)}}` | `{summary, proposals:[{id, kind:'cancel'\|'needs'\|'join_family'\|'new_family'\|'not_seating', title, detail, from, evidence, confidence, change: object\|null}]}`. Amazon Nova reads Hinglish text or the screenshot and matches people to the guest list. |
+| `POST /events/{id}/solve` | `{mode:'repair', changes:[change, …]}` | `202 {jobId}`: applies the approved proposals' `change` objects in order, then re-seats with minimal moves. `change` is one of `{remove:{match}}`, `{update:{match, addNeeds}}`, `{addTo:{household, guests}}`, `{add:{household:{label, side}, guests}}`. |
+
+Examples: `frontend/public/mock/inbox.json`, `event_after_inbox.json`; demo screenshot `video/assets/family_group_chat.png`.

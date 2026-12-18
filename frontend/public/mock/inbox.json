@@ -1,0 +1,71 @@
+{
+ "proposals": [
+  {
+   "id": "P1",
+   "kind": "join_family",
+   "from": "Rekha Bua",
+   "evidence": "Beta hum log aa rahe hain 🙍 aur Dinesh ji ki mummy bhi aayengi, unko chalne mein thodi dikkat hai",
+   "confidence": null,
+   "title": "+1 with Rekha Bua's family",
+   "detail": "Dinesh's mother (walker)",
+   "change": {
+    "addTo": {
+     "household": "H005",
+     "guests": [
+      {
+       "name": "Dinesh's mother",
+       "age": "elder",
+       "needs": [
+        "walker"
+       ],
+       "relation": ""
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "P2-G012",
+   "kind": "cancel",
+   "from": "Kunal Mathur",
+   "evidence": "Sorry yaar 😒 office trip aa gaya, can't make it tonight. Have fun!!",
+   "confidence": null,
+   "title": "Kunal Mathur can't come",
+   "detail": "Bride's cousin",
+   "change": {
+    "remove": {
+     "match": "G012"
+    }
+   }
+  },
+  {
+   "id": "P3-G009",
+   "kind": "needs",
+   "from": "Meena Chachi",
+   "evidence": "Pinky ko thand lag gayi hai, khaansi bhi hai. Angithi ke dhuen se door rakhna please",
+   "confidence": null,
+   "title": "Pinky Sharma: now needs cold sensitive, smoke sensitive",
+   "detail": "Bride's cousin",
+   "change": {
+    "update": {
+     "match": "G009",
+     "addNeeds": [
+      "cold_sensitive",
+      "smoke_sensitive"
+     ]
+    }
+   }
+  },
+  {
+   "id": "P4",
+   "kind": "not_seating",
+   "from": "Vikas Bhargava",
+   "evidence": "Kitne baje shuru hai function? 😊",
+   "confidence": null,
+   "title": "No seating change",
+   "detail": "Read, nothing to move.",
+   "change": null
+  }
+ ],
+ "summary": "3 seating changes found in 4 messages."
+}

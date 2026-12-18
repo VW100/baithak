@@ -74,6 +74,7 @@ ROUTES: list[tuple[str, re.Pattern, str]] = [
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/watch/check$"), "watch_check"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/heaters/plan$"), "heaters_plan"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/heaters/apply$"), "heaters_apply"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/inbox$"), "inbox"),
     ("GET", re.compile(r"^/health$"), "health"),
 ]
 
@@ -141,11 +142,14 @@ def r_solve(event, eid):
     ev, latest = _load(eid)
     mode = b.get("mode", "fresh")
     summary = None
-    if b.get("change"):
+    if b.get("change") or b.get("changes"):
         try:
-            new_ev, summary = changes.apply_change(ev, b["change"])
-        except ValueError as e:
-            raise HttpError(400, str(e))
+            if b.get("changes"):
+                new_ev, summary = changes.apply_many(ev, b["changes"])
+            else:
+                new_ev, summary = changes.apply_change(ev, b["change"])
+        except (ValueError, KeyError, TypeError) as e:
+            raise HttpError(400, f"Couldn't apply that change: {e}")
         new_ev["version"] = ev["version"] + 1
         store.save_event(new_ev, ev["version"])
         ev = new_ev
@@ -328,3 +332,31 @@ def r_heaters_apply(event, eid):
     ev2["version"] = ev["version"] + 1
     store.save_event(ev2, ev["version"])
     return resp(200, _view(eid))
+
+
+# --- WhatsApp RSVP inbox -------------------------------------------------------------------
+
+IMAGE_FORMATS = {"png", "jpeg", "jpg", "webp", "gif"}
+
+
+def r_inbox(event, eid):
+    b = _body(event)
+    ev, _ = _load(eid)
+    text = (b.get("text") or "").strip()
+    img = b.get("image") or None
+    data = fmt = None
+    if img:
+        fmt = str(img.get("format", "")).lower().replace("jpg", "jpeg")
+        if fmt not in IMAGE_FORMATS:
+            raise HttpError(400, "Screenshot must be PNG, JPEG, WebP or GIF")
+        try:
+            data = base64.b64decode(img.get("data", ""), validate=True)
+        except Exception:
+            raise HttpError(400, "Screenshot data isn't valid base64")
+        if len(data) > 3_800_000:
+            raise HttpError(413, "Screenshot is too large; please use one under 3.5 MB")
+    if not text and not data:
+        raise HttpError(400, "Paste some messages or add a screenshot")
+    if len(text) > 6000:
+        raise HttpError(400, "Paste up to 6,000 characters at a time")
+    return resp(200, nova.parse_inbox(ev, text or None, data, fmt))

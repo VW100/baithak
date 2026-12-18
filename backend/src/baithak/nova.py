@@ -28,13 +28,14 @@ def client():
     return _client
 
 
-def _call_tool(system: str, user: str, tool_name: str, schema: dict, max_tokens: int = 1500) -> dict:
+def _call_tool(system: str, user: str | list, tool_name: str, schema: dict, max_tokens: int = 1500) -> dict:
     tool = {"toolSpec": {"name": tool_name, "description": f"Return the {tool_name} result.",
                          "inputSchema": {"json": schema}}}
+    content = [{"text": user}] if isinstance(user, str) else user
     kwargs = dict(
         modelId=MODEL_ID,
         system=[{"text": system}],
-        messages=[{"role": "user", "content": [{"text": user}]}],
+        messages=[{"role": "user", "content": content}],
         inferenceConfig={"maxTokens": max_tokens, "temperature": 0},
     )
     last_err = None
@@ -208,3 +209,120 @@ def plain_text(text: str) -> str:
     text = " ".join(ln.strip() for ln in lines if ln.strip())
     text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), text)
     return re.sub(r"^\s*[-*]\s+", "", text).strip()
+
+
+# --- WhatsApp RSVP inbox --------------------------------------------------------------
+
+INBOX_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "changes": {"type": "array", "items": {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["cancel", "needs", "join_family", "new_family", "not_seating"]},
+            "from": {"type": "string", "description": "who sent the message, as shown"},
+            "evidence": {"type": "string", "description": "the sender's whole message, word for word"},
+            "guestIds": {"type": "array", "items": {"type": "string"},
+                         "description": "cancel/needs: the directory ids of the guests this is about"},
+            "addNeeds": {"type": "array", "items": {"type": "string", "enum": [
+                "wheelchair", "walker", "hearing", "smoke_sensitive", "cold_sensitive"]}},
+            "familyId": {"type": "string", "description": "join_family: household id (H...) the new people join"},
+            "familyLabel": {"type": "string", "description": "new_family: a short label like 'Gupta family (Kanpur)'"},
+            "side": {"type": "string", "enum": ["bride", "groom", "both"]},
+            "people": {"type": "array", "items": {"type": "object", "properties": {
+                "name": {"type": "string"},
+                "age": {"type": "string", "enum": ["elder", "adult", "teen", "child", "infant"]},
+                "needs": {"type": "array", "items": {"type": "string", "enum": [
+                    "wheelchair", "walker", "hearing", "smoke_sensitive", "cold_sensitive"]}},
+                "relation": {"type": "string"},
+            }, "required": ["name", "age"]}},
+            "confidence": {"type": "number"},
+        }, "required": ["kind", "evidence"]}},
+    },
+    "required": ["changes"],
+}
+
+INBOX_SYSTEM = """You read RSVP messages from an Indian wedding's family WhatsApp group (text, or a screenshot of the chat) and turn each one into a seating change for the host to approve.
+Kinds:
+- cancel: someone on the guest list is not coming ("nahi aa paayenge", "can't make it"). guestIds = who.
+- needs: someone's needs changed: wheelchair / walker (knee, ankle, "chalne mein dikkat"), hearing, smoke_sensitive (asthma, cough, "dhuan"), cold_sensitive ("thand lag gayi", fever, just recovered). guestIds + addNeeds.
+- For any new person, also fill their `needs` from the words used ("chalne mein dikkat"/stick/knee = walker, "wheelchair pe" = wheelchair, "kam sunai deta" = hearing, asthma/khaansi = smoke_sensitive, "thand"/fever = cold_sensitive) and a `relation` (e.g. "Dinesh Joshi's mother").
+- join_family: new people coming WITH an existing family ("Dinesh ki mummy bhi aayengi", "+2 with us"). familyId = that family's household id; people = the new people (invent a sensible name like "Dinesh's mother" if none is given; age from words like mummy/dadi = elder, baby = infant).
+- new_family: a family not on the list at all is coming. familyLabel, side, people.
+- not_seating: anything else (questions about timing, venue, gifts, greetings). Still list it so the host sees it was read.
+Match people with the guest directory using names, nicknames and relations (bua, mausi, chacha, mama, nani, dadi, bhabhi...). The sender is often the person themselves or a parent. Use ONLY ids from the directory. One change per message unless a message clearly contains two. `evidence` is the sender's whole message, copied word for word."""
+
+
+def parse_inbox(event: dict, text: str | None, image: bytes | None, image_format: str | None) -> dict[str, Any]:
+    hh = "\n".join(f"{h['id']}|{h['label']}|{h.get('side', '')}" for h in event.get("households", []))
+    intro = (f"Guest directory (id|name|relation|side|family):\n{guest_directory(event)}\n\n"
+             f"Families (id|label|side):\n{hh}\n\n")
+    content: list = [{"text": intro + ("Messages:\n" + text.strip()[:6000] if text else
+                                       "The messages are in this screenshot of the group chat:")}]
+    if image:
+        content.append({"image": {"format": image_format or "png", "source": {"bytes": image}}})
+    out = _call_tool(INBOX_SYSTEM, content, "emit_changes", INBOX_SCHEMA, max_tokens=3000)
+    guests = {g["id"]: g for g in event["guests"]}
+    households = {h["id"]: h for h in event.get("households", [])}
+    proposals = []
+    for i, ch in enumerate(out.get("changes", []), start=1):
+        kind = ch.get("kind")
+        ids = [g for g in ch.get("guestIds", []) if g in guests]
+        base = {"id": f"P{i}", "kind": kind, "from": ch.get("from", ""), "evidence": ch.get("evidence", ""),
+                "confidence": ch.get("confidence")}
+        if kind == "cancel" and ids:
+            for gid in ids:
+                g = guests[gid]
+                proposals.append({**base, "id": f"P{i}-{gid}", "title": f"{g['name']} can't come",
+                                  "detail": g.get("relation", ""), "change": {"remove": {"match": gid}}})
+        elif kind == "needs" and ids and (ch.get("addNeeds") or needs_from_words(ch.get("evidence", ""))):
+            ch["addNeeds"] = sorted(set(ch.get("addNeeds") or []) | set(needs_from_words(ch.get("evidence", ""))))
+            for gid in ids:
+                g = guests[gid]
+                nice = ", ".join(n.replace("_", " ") for n in ch["addNeeds"])
+                proposals.append({**base, "id": f"P{i}-{gid}", "title": f"{g['name']}: now needs {nice}",
+                                  "detail": g.get("relation", ""),
+                                  "change": {"update": {"match": gid, "addNeeds": ch["addNeeds"]}}})
+        elif kind == "join_family" and ch.get("familyId") in households and ch.get("people"):
+            fam = households[ch["familyId"]]
+            people = [_person(x) for x in ch["people"]][:10]
+            if len(people) == 1:
+                people[0]["needs"] = sorted(set(people[0]["needs"]) | set(needs_from_words(ch.get("evidence", ""))))
+            proposals.append({**base, "title": f"+{len(people)} with {fam['label']}",
+                              "detail": ", ".join(x["name"] + (f" ({', '.join(n.replace('_', ' ') for n in x['needs'])})"
+                                                               if x["needs"] else "") for x in people),
+                              "change": {"addTo": {"household": fam["id"], "guests": people}}})
+        elif kind == "new_family" and ch.get("people"):
+            people = [_person(x) for x in ch["people"]][:12]
+            label = ch.get("familyLabel") or f"{people[0]['name']}'s family"
+            proposals.append({**base, "title": f"New: {label} (+{len(people)})",
+                              "detail": ", ".join(x["name"] for x in people),
+                              "change": {"add": {"household": {"label": label, "side": ch.get("side", "both")},
+                                                 "guests": people}}})
+        else:
+            proposals.append({**base, "kind": "not_seating", "title": "No seating change",
+                              "detail": "Read, nothing to move.", "change": None})
+    actionable = [p for p in proposals if p["change"]]
+    return {"proposals": proposals,
+            "summary": f"{len(actionable)} seating change{'s' if len(actionable) != 1 else ''} found in "
+                       f"{len(out.get('changes', []))} message{'s' if len(out.get('changes', [])) != 1 else ''}."}
+
+
+NEED_WORDS = {
+    "walker": ("chalne mein", "chal nahi", "chalna mushkil", "stick", "lathi", "knee", "ghutn", "walker"),
+    "wheelchair": ("wheelchair", "wheel chair", "wheel-chair"),
+    "smoke_sensitive": ("asthma", "dhuan", "dhuen", "dhuaan", "khaansi", "khansi", "cough", "smoke", "saans"),
+    "cold_sensitive": ("thand lag", "fever", "bukhar", "cold ho", "sardi"),
+    "hearing": ("sunai", "hearing aid", "kam sun", "behra"),
+}
+
+
+def needs_from_words(text: str) -> list[str]:
+    """Hinglish safety net: the words people actually use for each need."""
+    t = (text or "").lower()
+    return [need for need, words in NEED_WORDS.items() if any(w in t for w in words)]
+
+
+def _person(x: dict) -> dict:
+    ok_needs = {"wheelchair", "walker", "hearing", "smoke_sensitive", "cold_sensitive"}
+    age = x.get("age") if x.get("age") in ("elder", "adult", "teen", "child", "infant") else "adult"
+    return {"name": (x.get("name") or "Guest")[:60], "age": age,
+            "needs": [n for n in x.get("needs", []) if n in ok_needs], "relation": (x.get("relation") or "")[:60]}
