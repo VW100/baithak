@@ -1,0 +1,246 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { EventView, JobStatus, Policies, Rule, Scenario } from '../types'
+import { api, errorText, MOCK } from '../api'
+import { navigate } from '../lib/router'
+import { fmtInt } from '../lib/format'
+import Logo from '../components/Logo'
+import VenueMap from '../components/VenueMap'
+import ScorePanel from '../components/ScorePanel'
+import PipelineStepper from '../components/PipelineStepper'
+import Scenarios from '../components/Scenarios'
+import DiffBanner from '../components/DiffBanner'
+import SelectionDetail from '../components/SelectionDetail'
+import GuestsPanel from '../components/GuestsPanel'
+import RulesPanel from '../components/RulesPanel'
+import CarePanel from '../components/CarePanel'
+import AskDrawer from '../components/AskDrawer'
+import QrModal from '../components/QrModal'
+
+type LeftTab = 'guests' | 'rules' | 'care'
+type RightTab = 'plan' | 'details'
+interface Job { id: string | null; label: string; status: JobStatus | null }
+
+const EMPTY = new Set<string>()
+
+export default function Planner({ id }: { id: string }) {
+  const [view, setView] = useState<EventView | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [selectedTable, setSelectedTable] = useState<string | null>(null)
+  const [highlightGuest, setHighlightGuest] = useState<string | null>(null)
+  const [leftTab, setLeftTab] = useState<LeftTab>('guests')
+  const [rightTab, setRightTab] = useState<RightTab>('plan')
+  const [job, setJob] = useState<Job | null>(null)
+  const [conflicts, setConflicts] = useState<{ kind: string; text: string }[] | null>(null)
+  const [anim, setAnim] = useState<{ pulse: Set<string>; fresh: Set<string>; moved: Set<string> }>({ pulse: EMPTY, fresh: EMPTY, moved: EMPTY })
+  const [showDiff, setShowDiff] = useState(false)
+  const [qr, setQr] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const animTimer = useRef<number | undefined>(undefined)
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+
+  useEffect(() => {
+    setView(null); setError(null)
+    api.getEvent(id).then((v) => alive.current && setView(v)).catch((e) => alive.current && setError(errorText(e)))
+  }, [id])
+
+  const applyView = useCallback((next: EventView, prev: EventView | null) => {
+    const np = next.plan
+    const changed = np && (!prev?.plan || prev.plan.version !== np.version)
+    if (np && changed && (np.moves.length || np.newlySeated.length)) {
+      const pulse = new Set<string>()
+      np.moves.forEach((m) => { pulse.add(m.from); pulse.add(m.to) })
+      np.newlySeated.forEach((g) => pulse.add(np.assignment[g]))
+      setAnim({ pulse, fresh: new Set(np.newlySeated), moved: new Set(np.moves.map((m) => m.guest)) })
+      window.clearTimeout(animTimer.current)
+      animTimer.current = window.setTimeout(() => setAnim({ pulse: EMPTY, fresh: EMPTY, moved: EMPTY }), 7000)
+    }
+    if (np && changed) setShowDiff(np.mode === 'repair' && !!np.changeSummary)
+    setView(next)
+  }, [])
+
+  const runJob = useCallback(async (label: string, start: () => Promise<{ jobId: string }>) => {
+    setConflicts(null)
+    setRightTab('plan')
+    setJob({ id: null, label, status: null })
+    let jobId: string
+    try {
+      jobId = (await start()).jobId
+    } catch (e) {
+      setJob(null); setConflicts([{ kind: 'error', text: errorText(e) }]); return
+    }
+    setJob({ id: jobId, label, status: null })
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 800))
+      if (!alive.current) return
+      let st: JobStatus
+      try { st = await api.job(jobId) } catch (e) { setJob(null); setConflicts([{ kind: 'error', text: errorText(e) }]); return }
+      setJob({ id: jobId, label, status: st })
+      if (st.status === 'SUCCEEDED') {
+        const prev = viewRef.current
+        const next = await api.getEvent(id)
+        if (!alive.current) return
+        applyView(next, prev)
+        setTimeout(() => alive.current && setJob((j) => (j?.id === jobId ? null : j)), 2200)
+        return
+      }
+      if (st.status === 'FAILED') {
+        setConflicts(st.conflicts?.length ? st.conflicts : [{ kind: 'error', text: st.error || 'The pipeline failed.' }])
+        try { const next = await api.getEvent(id); if (alive.current) setView(next) } catch { /* keep current */ }
+        setTimeout(() => alive.current && setJob((j) => (j?.id === jobId ? null : j)), 1500)
+        return
+      }
+    }
+  }, [id, applyView])
+
+  const viewRef = useRef<EventView | null>(null)
+  viewRef.current = view
+
+  const pickGuest = useCallback((gid: string) => {
+    const tid = viewRef.current?.plan?.assignment[gid]
+    setHighlightGuest(gid)
+    if (tid) { setSelectedTable(tid); setRightTab('details') }
+  }, [])
+
+  const selectTable = useCallback((tid: string | null) => {
+    setSelectedTable(tid)
+    setHighlightGuest(null)
+    setRightTab(tid ? 'details' : 'plan')
+  }, [])
+
+  async function update(patch: { rules?: Rule[]; policies?: Policies }) {
+    setSaving(true)
+    try { const next = await api.updateEvent(id, patch); setView(next) } catch (e) { setConflicts([{ kind: 'error', text: errorText(e) }]) } finally { setSaving(false) }
+  }
+
+  if (error) {
+    return (
+      <div className="center-page">
+        <Logo size={40} />
+        <h2>We couldn't open this wedding</h2>
+        <p className="muted">{error}</p>
+        <button className="btn" onClick={() => navigate('/')}>Back to start</button>
+      </div>
+    )
+  }
+  if (!view) {
+    return (
+      <div className="center-page">
+        <div className="loader"><Logo size={44} /></div>
+        <p className="muted">Lighting the angithis…</p>
+      </div>
+    )
+  }
+
+  const plan = view.plan
+  const stale = !!plan && plan.eventVersion < view.event.version
+  const busy = !!job && job.status?.status !== 'SUCCEEDED' && job.status?.status !== 'FAILED'
+  const attending = view.event.guests.filter((g) => g.rsvp === 'yes').length
+
+  return (
+    <div className="planner">
+      <header className="topbar">
+        <a className="brand" href="#/" onClick={(e) => { e.preventDefault(); navigate('/') }}><Logo /><span>Baithak</span></a>
+        <div className="event-title">
+          <b>{view.event.name}</b>
+          <span>{view.event.subtitle} · {view.event.venue.name}</span>
+        </div>
+        <div className="top-stats">
+          <span className="pill">{fmtInt(attending)} guests</span>
+          <span className="pill">{view.event.venue.tables.length} tables</span>
+          {plan && <span className="pill pill-gold">Plan v{plan.version}</span>}
+          {stale && <span className="pill pill-warn">out of date</span>}
+          {MOCK && <span className="pill pill-grey" title="Running on bundled demo data">offline demo</span>}
+        </div>
+        <div className="top-actions">
+          <button className="btn btn-ghost btn-small" onClick={() => setQr(true)} disabled={!plan}>▦ Find-my-seat QR</button>
+          <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/print`)} disabled={!plan}>⎙ Table cards</button>
+        </div>
+      </header>
+
+      <aside className="left">
+        <div className="tabs">
+          {(['guests', 'rules', 'care'] as const).map((t) => (
+            <button key={t} className={`tab${leftTab === t ? ' is-on' : ''}`} onClick={() => setLeftTab(t)}>
+              {t === 'guests' ? `Guests` : t === 'rules' ? `Rules · ${view.event.rules.length}` : 'Care'}
+            </button>
+          ))}
+          {saving && <span className="saving">saving…</span>}
+        </div>
+        {leftTab === 'guests' && <GuestsPanel view={view} highlightGuest={highlightGuest} onPickGuest={pickGuest} />}
+        {leftTab === 'rules' && <RulesPanel view={view} onChangeRules={(rules) => update({ rules })} />}
+        {leftTab === 'care' && <CarePanel view={view} onChange={(policies) => update({ policies })} />}
+      </aside>
+
+      <main className="center">
+        {showDiff && plan?.changeSummary && <DiffBanner view={view} onPickGuest={pickGuest} onClose={() => setShowDiff(false)} />}
+        {!plan && !busy && (
+          <div className="map-cta">
+            <div>
+              <b>{fmtInt(attending)} guests, {view.event.rules.length} family rules, one cold December night.</b>
+              <span>The heat-map shows where it's cozy and where the side gate lets the cold in.</span>
+            </div>
+            <button className="btn btn-glow" onClick={() => runJob('Seating everyone', () => api.solve(id, { mode: 'fresh' }))}>Seat everyone ✦</button>
+          </div>
+        )}
+        <VenueMap view={view} selectedTable={selectedTable} onSelectTable={selectTable} highlightGuest={highlightGuest}
+          pulseTables={anim.pulse} freshGuests={anim.fresh} movedGuests={anim.moved} />
+        <AskDrawer eventId={id} onJob={(jobId) => runJob('Agent is re-seating', async () => ({ jobId }))} />
+      </main>
+
+      <aside className="right">
+        <div className="tabs">
+          <button className={`tab${rightTab === 'plan' ? ' is-on' : ''}`} onClick={() => setRightTab('plan')}>Plan</button>
+          <button className={`tab${rightTab === 'details' ? ' is-on' : ''}`} onClick={() => setRightTab('details')} disabled={!selectedTable}>
+            {selectedTable ? `Table ${view.event.venue.tables.find((t) => t.id === selectedTable)?.label}` : 'Table'}
+          </button>
+        </div>
+        <div className="panel-body">
+          {rightTab === 'details' && selectedTable ? (
+            <SelectionDetail view={view} tableId={selectedTable} highlightGuest={highlightGuest} onPickGuest={pickGuest} />
+          ) : (
+            <>
+              {job && <PipelineStepper label={job.label} status={job.status} />}
+              {conflicts && (
+                <div className="alert alert-bad conflict">
+                  <b>No valid plan with these rules</b>
+                  {conflicts.map((c, i) => <p key={i}>{c.text}</p>)}
+                  <span className="small muted">Turn one of them off in Rules or Care, then try again.</span>
+                </div>
+              )}
+              {plan ? (
+                <>
+                  {stale && !busy && (
+                    <div className="alert alert-warn">
+                      <b>Something changed since plan v{plan.version}.</b>
+                      <div className="row gap8 wrap">
+                        <button className="btn btn-small" onClick={() => runJob('Re-seating (minimal moves)', () => api.solve(id, { mode: 'repair' }))}>Re-seat, minimal moves</button>
+                        <button className="btn btn-ghost btn-small" onClick={() => runJob('Re-seating from scratch', () => api.solve(id, { mode: 'fresh' }))}>From scratch</button>
+                      </div>
+                    </div>
+                  )}
+                  <ScorePanel plan={plan} />
+                  <Scenarios scenarios={view.scenarios} busy={busy}
+                    onApply={(s: Scenario) => runJob(s.title, () => api.solve(id, { mode: 'repair', change: s }))} />
+                  <div className="row gap8 resolve-row">
+                    <button className="btn btn-ghost btn-small" disabled={busy} onClick={() => runJob('Re-seating from scratch', () => api.solve(id, { mode: 'fresh' }))}>↻ Re-seat from scratch</button>
+                    <span className="muted small">Click any table to see who sits there and why.</span>
+                  </div>
+                </>
+              ) : !job && (
+                <div className="empty-plan">
+                  <div className="eyebrow">No plan yet</div>
+                  <h3>Ready when you are</h3>
+                  <p className="muted">Baithak will seat all {fmtInt(attending)} guests in about 15 seconds, keeping families together, feuds apart and Dadi warm.</p>
+                  <button className="btn btn-glow" onClick={() => runJob('Seating everyone', () => api.solve(id, { mode: 'fresh' }))}>Seat everyone ✦</button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </aside>
+
+      {qr && <QrModal eventId={id} eventName={view.event.name} onClose={() => setQr(false)} />}
+    </div>
+  )
+}
