@@ -1,9 +1,10 @@
 import type {
-  AiRuleResult, AskResult, Conditions, EventDoc, EventView, Evaluation, JobStatus, Plan, Rule, Scenario, ScenarioChange,
-  SeatLookup, StepStatus, WatchCheck, WatchImpact, WatchLogEntry, WatchState, WeatherView,
+  AiRuleResult, AskResult, Conditions, EventDoc, EventView, Evaluation, Guest, HeaterOption, HeaterPlan, InboxChange, InboxResult,
+  JobStatus, Plan, Rule, Scenario, ScenarioChange, SeatLookup, StepStatus, WatchCheck, WatchImpact, WatchLogEntry, WatchState, WeatherView,
 } from './types'
 import { PIPELINE_STEPS } from './types'
 import { conditionsAt, hourLabel } from './lib/weather'
+import { COZY_C, deriveClimate, SMOKE_LIMIT, withHeaters } from './lib/climate'
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || ''
 
@@ -129,20 +130,122 @@ function istNow(): string {
 }
 
 const r1 = (x: number) => Math.round(x * 10) / 10
-const COZY_C = 17
 const isColdVulnerable = (g: { age: string; needs: string[] }) => g.age === 'elder' || g.age === 'infant' || g.needs.includes('cold_sensitive')
 
-/** Point the venue at new conditions. The heat-map shifts by the change in feels-like (good enough offline). */
+/** Point the venue at new conditions and recompute its micro-climate (same model as the API). */
 function mockApplyConditions(v: EventView, cond: Conditions) {
-  const delta = cond.ambientC - v.event.venue.ambientC
-  const band = (c: number) => (c >= COZY_C ? 'cozy' : c >= 14 ? 'okay' : 'chilly')
   v.event.venue.ambientC = cond.ambientC
   v.event.venue.wind = { ...cond.wind }
-  for (const m of Object.values(v.derived.tableMetrics)) { m.feelsC = r1(m.feelsC + delta); m.band = band(m.feelsC) }
-  v.derived.heatGrid.feelsC = v.derived.heatGrid.feelsC.map((c) => r1(c + delta))
-  for (const t of Object.values(v.plan?.evaluation.tables ?? {})) { t.feelsC = r1(t.feelsC + delta); t.band = band(t.feelsC) }
+  v.derived = deriveClimate(v.event.venue)
   if (v.event.weather) v.event.weather.planned = clone(cond)
   v.event.version += 1
+}
+
+/** Bring the plan's per-table numbers and the comfort cards in line with the venue as it is now. */
+function mockRescore(v: EventView) {
+  const plan = v.plan
+  if (!plan) return
+  const ev = v.event
+  const m = v.derived.tableMetrics
+  const gm = new Map(ev.guests.map((g) => [g.id, g]))
+  const byTable: Record<string, string[]> = {}
+  for (const [gid, t] of Object.entries(plan.assignment)) if (gm.get(gid)?.rsvp === 'yes') (byTable[t] ||= []).push(gid)
+  const e = plan.evaluation
+  for (const t of ev.venue.tables) {
+    const row = e.tables[t.id]
+    if (!row || !m[t.id]) continue
+    row.feelsC = m[t.id].feelsC
+    row.band = m[t.id].band
+    row.smoke = m[t.id].smoke >= SMOKE_LIMIT
+    const keep = row.guests.filter((g) => plan.assignment[g] === t.id && gm.get(g)?.rsvp === 'yes')
+    row.guests = [...keep, ...(byTable[t.id] ?? []).filter((g) => !keep.includes(g))]
+    row.used = row.guests.length
+  }
+  const attending = ev.guests.filter((g) => g.rsvp === 'yes')
+  const seated = attending.filter((g) => plan.assignment[g.id] && m[plan.assignment[g.id]])
+  const feels = (g: Guest) => m[plan.assignment[g.id]].feelsC
+  const avg = (xs: number[]) => (xs.length ? r1(xs.reduce((a, x) => a + x, 0) / xs.length) : 0)
+  for (const c of e.cards) {
+    if (c.key === 'seated') { c.value = seated.length; c.total = attending.length }
+    if (c.key === 'warm') {
+      const vul = seated.filter(isColdVulnerable)
+      c.value = vul.filter((g) => feels(g) >= COZY_C).length
+      c.total = attending.filter(isColdVulnerable).length
+      c.extra = `avg feels-like ${avg(vul.map(feels))}°C vs ${avg(seated.map(feels))}°C overall`
+    }
+    if (c.key === 'smoke') {
+      const ss = seated.filter((g) => g.needs.includes('smoke_sensitive'))
+      c.value = ss.filter((g) => m[plan.assignment[g.id]].smoke < SMOKE_LIMIT).length
+      c.total = attending.filter((g) => g.needs.includes('smoke_sensitive')).length
+    }
+  }
+  e.unseated = attending.filter((g) => !plan.assignment[g.id]).map((g) => g.id)
+}
+
+type Move = { guest: string; from: string; to: string }
+
+/**
+ * Offline stand-in for the optimiser's warmth fix: swap a family that has elders or babies at a table that is
+ * not cozy with a same-size family (no elders, babies, special needs or rules) at a cozy table.
+ */
+function mockWarmSwaps(v: EventView, only?: string[], prefer?: Set<string>) {
+  const plan = v.plan!
+  const ev = v.event
+  const m = v.derived.tableMetrics
+  const gm = new Map(ev.guests.map((g) => [g.id, g]))
+  const tables = new Map(ev.venue.tables.map((t) => [t.id, t]))
+  const inRule = new Set<string>()
+  for (const r of ev.rules) for (const k of ['who', 'a', 'b'] as const) for (const id of ((r as Record<string, unknown>)[k] as string[] | undefined) ?? []) inRule.add(id)
+  const byHH = new Map<string, string[]>()
+  for (const [gid, t] of Object.entries(plan.assignment)) {
+    const g = gm.get(gid)
+    if (!g || g.rsvp !== 'yes' || !t) continue
+    byHH.set(g.household, [...(byHH.get(g.household) ?? []), gid])
+  }
+  const todo = only ?? [...byHH.entries()]
+    .filter(([, mem]) => mem.some((id) => isColdVulnerable(gm.get(id)!)) && m[plan.assignment[mem[0]]]?.feelsC < COZY_C)
+    .map(([hh]) => hh)
+  const taken = new Set<string>()
+  const moves: Move[] = []
+  const swapped: { hh: string; partner: string; from: string; to: string }[] = []
+  // families that can give up a cozy table: no elders, babies, special needs or rules, all at one table
+  const easy = new Map<string, string[]>()   // table -> households
+  for (const [h2, mem2] of byHH) {
+    const t = plan.assignment[mem2[0]]
+    if (mem2.some((id) => plan.assignment[id] !== t)) continue
+    if (mem2.some((id) => { const g = gm.get(id)!; return isColdVulnerable(g) || g.needs.length > 0 || inRule.has(id) })) continue
+    easy.set(t, [...(easy.get(t) ?? []), h2])
+  }
+  for (const hh of todo) {
+    const mem = byHH.get(hh) ?? []
+    const from = plan.assignment[mem[0]]
+    if (!mem.length || taken.has(hh) || mem.some((id) => plan.assignment[id] !== from)) continue
+    const needsWheel = mem.some((id) => gm.get(id)!.needs.includes('wheelchair'))
+    const needsAir = mem.some((id) => gm.get(id)!.needs.includes('smoke_sensitive'))
+    const kids = mem.some((id) => ['child', 'infant'].includes(gm.get(id)!.age))
+    let best: { partners: string[]; to: string; score: number } | null = null
+    for (const [to, hhs] of easy) {
+      const t2 = tables.get(to)
+      if (!t2 || to === from || t2.vip || !m[to] || m[to].feelsC < COZY_C) continue
+      if ((needsWheel && !t2.wheelchairSlots) || (needsAir && m[to].smoke >= SMOKE_LIMIT)) continue
+      if (kids && m[to].nearestHeat.id?.startsWith('A') && m[to].nearestHeat.m < 4) continue
+      const free = hhs.filter((h) => !taken.has(h) && h !== hh)
+      const size = (h: string) => byHH.get(h)!.length
+      // one family of the same size, or two that add up to it
+      const groups: string[][] = free.filter((h) => size(h) === mem.length).map((h) => [h])
+      for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) if (size(free[i]) + size(free[j]) === mem.length) groups.push([free[i], free[j]])
+      for (const grp of groups) {
+        const score = (grp.some((h) => prefer?.has(h)) ? 100 : 0) + m[to].feelsC - (grp.length - 1) * 2
+        if (!best || score > best.score) best = { partners: grp, to, score }
+      }
+    }
+    if (!best) continue
+    taken.add(hh); best.partners.forEach((h) => taken.add(h))
+    for (const id of mem) moves.push({ guest: id, from, to: best.to })
+    for (const h of best.partners) for (const id of byHH.get(h)!) moves.push({ guest: id, from: best.to, to: from })
+    swapped.push({ hh, partner: best.partners[0], from, to: best.to })
+  }
+  return { moves, swapped }
 }
 
 /** Same rule as the backend: an elder or baby whose table stops being cozy once it gets colder. */
@@ -214,85 +317,145 @@ async function mockWatchCheck(hour: number): Promise<WatchCheck> {
   return res
 }
 
-/**
- * The offline stand-in for the minimal-move repair: swap each affected family with a same-size family
- * (no elders, babies, special needs or rules) at a table that is still cozy. The recorded live run
- * (event_after_night_watch.json) did exactly that, so its families are tried first.
- */
+/** The offline stand-in for the minimal-move repair: swap each affected family somewhere still cozy. */
 function mockFinishWatch(v: EventView, impact: WatchImpact[], summary: string, drop: number, when: string) {
   const plan = v.plan
   if (!plan) return
   const ev = v.event
-  const m = v.derived.tableMetrics
   const gm = new Map(ev.guests.map((g) => [g.id, g]))
-  const tables = new Map(ev.venue.tables.map((t) => [t.id, t]))
-  const inRule = new Set<string>()
-  for (const r of ev.rules) for (const k of ['who', 'a', 'b'] as const) for (const id of ((r as Record<string, unknown>)[k] as string[] | undefined) ?? []) inRule.add(id)
-  const recorded = new Set((mockAfterWatch?.plan?.moves ?? []).map((x) => gm.get(x.guest)?.household).filter(Boolean) as string[])
-  const byHH = new Map<string, string[]>()
-  for (const [gid, t] of Object.entries(plan.assignment)) {
-    const g = gm.get(gid)
-    if (!g || g.rsvp !== 'yes' || !t) continue
-    byHH.set(g.household, [...(byHH.get(g.household) ?? []), gid])
-  }
   const hit = new Set(impact.flatMap((x) => x.guests))
   const hitHH = [...new Set(ev.guests.filter((g) => hit.has(g.name) && plan.assignment[g.id]).map((g) => g.household))]
-  const taken = new Set<string>()
-  const moves: { guest: string; from: string; to: string }[] = []
-  const swapped: { hh: string; partner: string; from: string; to: string }[] = []
-  for (const hh of hitHH) {
-    const mem = byHH.get(hh) ?? []
-    const from = plan.assignment[mem[0]]
-    if (!mem.length || mem.some((id) => plan.assignment[id] !== from)) continue
-    const needsWheel = mem.some((id) => gm.get(id)!.needs.includes('wheelchair'))
-    const kids = mem.some((id) => ['child', 'infant'].includes(gm.get(id)!.age))
-    let best: { partner: string; to: string; score: number; mem2: string[] } | null = null
-    for (const [h2, mem2] of byHH) {
-      if (h2 === hh || taken.has(h2) || mem2.length !== mem.length) continue
-      const to = plan.assignment[mem2[0]]
-      const t2 = tables.get(to)
-      if (!t2 || to === from || t2.vip || mem2.some((id) => plan.assignment[id] !== to)) continue
-      if (!m[to] || m[to].feelsC < COZY_C || m[to].smoke >= 0.25 || (needsWheel && !t2.wheelchairSlots)) continue
-      if (kids && m[to].nearestHeat.id && /^A/i.test(m[to].nearestHeat.id) && m[to].nearestHeat.m < 4) continue
-      if (mem2.some((id) => { const g = gm.get(id)!; return isColdVulnerable(g) || g.needs.length > 0 || inRule.has(id) })) continue
-      const score = (recorded.has(h2) ? 100 : 0) + m[to].feelsC
-      if (!best || score > best.score) best = { partner: h2, to, score, mem2 }
-    }
-    if (!best) continue
-    taken.add(hh); taken.add(best.partner)
-    for (const id of mem) moves.push({ guest: id, from, to: best.to })
-    for (const id of best.mem2) moves.push({ guest: id, from: best.to, to: from })
-    swapped.push({ hh, partner: best.partner, from, to: best.to })
-  }
+  // the recorded live run (event_after_night_watch.json) swapped with these families, so try them first
+  const recorded = new Set((mockAfterWatch?.plan?.moves ?? []).map((x) => gm.get(x.guest)?.household).filter(Boolean) as string[])
+  const { moves, swapped } = mockWarmSwaps(v, hitHH, recorded)
   const assignment = { ...plan.assignment }
   for (const mv of moves) assignment[mv.guest] = mv.to
-  const evaluation = clone(plan.evaluation)
-  for (const mv of moves) {
-    const a = evaluation.tables[mv.from], b = evaluation.tables[mv.to]
-    if (a) a.guests = a.guests.filter((id) => id !== mv.guest)
-    if (b && !b.guests.includes(mv.guest)) b.guests.push(mv.guest)
-  }
-  // elders & infants still somewhere cozy, at the colder hour
-  const seated = ev.guests.filter((g) => g.rsvp === 'yes' && assignment[g.id] && m[assignment[g.id]])
-  const vul = seated.filter(isColdVulnerable)
-  const avg = (xs: number[]) => (xs.length ? r1(xs.reduce((s, x) => s + x, 0) / xs.length) : 0)
-  const warm = evaluation.cards.find((c) => c.key === 'warm')
-  if (warm) {
-    warm.value = vul.filter((g) => m[assignment[g.id]].feelsC >= COZY_C).length
-    warm.total = vul.length
-    warm.extra = `avg feels-like ${avg(vul.map((g) => m[assignment[g.id]].feelsC))}°C vs ${avg(seated.map((g) => m[assignment[g.id]].feelsC))}°C overall`
-  }
-  const hhLabel = new Map(ev.households.map((h) => [h.id, h.label]))
-  const tl = (id: string) => tables.get(id)?.label ?? id
-  const story = swapped.map((s) => `${hhLabel.get(s.hh) ?? 'one family'} moves to the warmer Table ${tl(s.to)} and ${hhLabel.get(s.partner) ?? 'another family'} takes Table ${tl(s.from)}`).join('; ')
   v.plan = {
-    ...plan, assignment, evaluation, moves, newlySeated: [], mode: 'repair', status: 'OPTIMAL', gapPct: 0,
+    ...plan, assignment, evaluation: clone(plan.evaluation), moves, newlySeated: [], mode: 'repair', status: 'OPTIMAL', gapPct: 0,
     version: plan.version + 1, eventVersion: ev.version, changeSummary: summary, createdAt: new Date().toISOString(),
     solveMs: mockAfterWatch?.plan?.solveMs ?? 1380,
-    narrative: story
-      ? `It will feel ${drop.toFixed(1)}°C colder by ${when}, so ${story}. ${warm ? `${warm.value === warm.total ? `All ${warm.total}` : `${warm.value} of ${warm.total}`} elders and infants stay at cozy tables, and everyone` : 'Everyone'} else keeps their seat.`
-      : plan.narrative,
   }
+  mockRescore(v)
+  const warm = v.plan.evaluation.cards.find((c) => c.key === 'warm')
+  const hhLabel = new Map(ev.households.map((h) => [h.id, h.label]))
+  const tl = (id: string) => ev.venue.tables.find((t) => t.id === id)?.label ?? id
+  const story = swapped.map((x) => `${hhLabel.get(x.hh) ?? 'one family'} moves to the warmer Table ${tl(x.to)} and ${hhLabel.get(x.partner) ?? 'another family'} takes Table ${tl(x.from)}`).join('; ')
+  if (story) {
+    v.plan.narrative = `It will feel ${drop.toFixed(1)}°C colder by ${when}, so ${story}. ${warm ? `${warm.value === warm.total ? `All ${warm.total}` : `${warm.value} of ${warm.total}`} elders and infants stay at cozy tables, and everyone` : 'Everyone'} else keeps their seat.`
+  }
+}
+
+// --- Heater planner + RSVP inbox (mock) ------------------------------------------------
+
+const samePositions = (a: { x: number; y: number }[], b: { x: number; y: number }[]) =>
+  a.length === b.length && a.every((p) => b.some((q) => Math.abs(p.x - q.x) < 0.01 && Math.abs(p.y - q.y) < 0.01))
+
+let mockHeaterPlan: HeaterPlan | null = null
+
+async function mockHeatersPlan(price: number, maxHeaters?: number): Promise<HeaterPlan> {
+  const v = await mockState()
+  if (!mockHeaterPlan) mockHeaterPlan = await loadJson<HeaterPlan>('heaters_plan.json')
+  const hp = clone(mockHeaterPlan)
+  await sleep(2600)
+  const priced = (o: HeaterOption): HeaterOption => ({ ...o, cost: Math.round(o.n * price) })
+  hp.pricePerHeater = price
+  hp.options = hp.options.filter((o) => maxHeaters == null || o.n <= maxHeaters).map(priced)
+  if (!hp.options.some((o) => o.n === hp.recommended)) hp.recommended = hp.options[hp.options.length - 1]?.n ?? 0
+  // "today" is whatever is on the lawn now (after "Use these heaters" it is one of the options)
+  const now = v.event.venue.features.filter((f) => f.type === 'heater').map((f) => ({ x: f.x, y: f.y }))
+  const asOption = hp.options.find((o) => samePositions(o.positions, now))
+  hp.current = priced(asOption ?? (samePositions(hp.current.positions, now) ? hp.current : { ...hp.current, n: now.length, positions: now }))
+  const rec = hp.options.find((o) => o.n === hp.recommended)!
+  hp.saving = hp.current.cost - rec.cost
+  if (asOption && asOption.n === hp.recommended) {
+    hp.note = `Your ${rec.n} heaters are already in the best spots: all ${rec.vulnerableTotal} elders and babies cozy at ${hourLabel(hp.design.hour)} (${hp.design.ambientC}°C outside).`
+  }
+  return hp
+}
+
+function nextId(prefix: string, ids: string[]) {
+  const n = ids.reduce((mx, id) => (id.startsWith(prefix) ? Math.max(mx, parseInt(id.slice(prefix.length), 10) || 0) : mx), 0)
+  return `${prefix}${String(n + 1).padStart(3, '0')}`
+}
+
+function findGuest(ev: EventDoc, match: string): Guest | undefined {
+  const m = match.trim().toLowerCase()
+  return ev.guests.find((g) => g.id.toLowerCase() === m || g.name.toLowerCase() === m) ?? ev.guests.find((g) => g.name.toLowerCase().includes(m))
+}
+
+/** Apply approved inbox changes to the current mock wedding, then seat newcomers in free seats, nobody else moves. */
+function mockApplyInbox(v: EventView, changes: InboxChange[]) {
+  const ev = v.event
+  const plan = v.plan
+  const parts: string[] = []
+  const added: { ids: string[]; household: string }[] = []
+  for (const ch of changes) {
+    if ('add' in ch || 'addTo' in ch) {
+      let hid: string
+      let label: string
+      if ('add' in ch) {
+        hid = nextId('H', ev.households.map((h) => h.id))
+        label = ch.add.household.label
+        ev.households.push({ id: hid, label, side: ch.add.household.side ?? 'both' })
+      } else {
+        const hh = ev.households.find((h) => h.id === ch.addTo.household)
+        if (!hh) throw new ApiError(400, `No family ${ch.addTo.household}`)
+        hid = hh.id; label = hh.label
+      }
+      const side = ev.households.find((h) => h.id === hid)!.side
+      const ids: string[] = []
+      for (const g of 'add' in ch ? ch.add.guests : ch.addTo.guests) {
+        const id = nextId('G', ev.guests.map((x) => x.id))
+        ev.guests.push({ id, name: g.name ?? 'Guest', household: hid, side, age: g.age ?? 'adult', needs: [...(g.needs ?? [])], relation: g.relation ?? '', rsvp: 'yes', late: true })
+        ids.push(id)
+      }
+      added.push({ ids, household: hid })
+      const names = ids.map((id) => ev.guests.find((g) => g.id === id)!.name)
+      parts.push('add' in ch ? `Added ${label} (${ids.length} guests)` : `${names.join(', ')} joining ${label}`)
+    } else if ('update' in ch) {
+      const g = findGuest(ev, ch.update.match)
+      if (!g) throw new ApiError(400, `No guest matching '${ch.update.match}'`)
+      for (const n of ch.update.addNeeds ?? []) if (!g.needs.includes(n)) g.needs.push(n)
+      for (const n of ch.update.removeNeeds ?? []) g.needs = g.needs.filter((x) => x !== n)
+      if (ch.update.age) g.age = ch.update.age
+      parts.push(`Updated ${g.name}: needs now ${g.needs.join(', ') || 'none'}`)
+    } else if ('remove' in ch) {
+      const g = findGuest(ev, ch.remove.match)
+      if (!g) throw new ApiError(400, `No guest matching '${ch.remove.match}'`)
+      g.rsvp = 'no'
+      if (plan) delete plan.assignment[g.id]
+      parts.push(`${g.name} can't make it`)
+    }
+  }
+  ev.version += 1
+  const newly: string[] = []
+  if (plan) {
+    const m = v.derived.tableMetrics
+    const used: Record<string, number> = {}
+    for (const t of Object.values(plan.assignment)) used[t] = (used[t] || 0) + 1
+    const free = (t: { id: string; seats: number }) => t.seats - (used[t.id] || 0)
+    for (const a of added) {
+      const people = a.ids.map((id) => ev.guests.find((g) => g.id === id)!)
+      const vul = people.some(isColdVulnerable)
+      const air = people.some((g) => g.needs.includes('smoke_sensitive'))
+      const wheel = people.some((g) => g.needs.includes('wheelchair'))
+      const famTable = ev.guests.filter((g) => g.household === a.household && g.rsvp === 'yes' && plan.assignment[g.id]).map((g) => plan.assignment[g.id])[0]
+      const home = ev.venue.tables.find((t) => t.id === famTable)
+      const fits = ev.venue.tables.filter((t) => free(t) >= people.length && (!wheel || t.wheelchairSlots > 0) && (!air || m[t.id].smoke < SMOKE_LIMIT))
+      const score = (t: { id: string; x: number; y: number }) => (t.id === famTable ? 1000 : 0) + (vul && m[t.id].feelsC >= COZY_C ? 100 : 0)
+        - (home ? Math.hypot(t.x - home.x, t.y - home.y) : 0) + m[t.id].feelsC / 10
+      const pick = fits.sort((x, y) => score(y) - score(x))[0]
+      if (!pick) continue
+      const unit = ev.guests.find((g) => g.household === a.household && plan.unitOfGuest[g.id])
+      for (const id of a.ids) {
+        plan.assignment[id] = pick.id
+        used[pick.id] = (used[pick.id] || 0) + 1
+        plan.unitOfGuest[id] = (unit && plan.unitOfGuest[unit.id]) || `U-${a.household}`
+        newly.push(id)
+      }
+    }
+  }
+  return { summary: parts.join('; '), newly }
 }
 
 function applyMockChange(view: EventView, change: ScenarioChange): string {
@@ -461,9 +624,20 @@ export const api = {
     return http('PUT', `/events/${encodeURIComponent(id)}`, patch)
   },
 
-  async solve(id: string, body: { mode: 'fresh' } | { mode: 'repair'; change?: Scenario | ScenarioChange }): Promise<{ jobId: string }> {
+  async solve(id: string, body: { mode: 'fresh' } | { mode: 'repair'; change?: Scenario | ScenarioChange; changes?: InboxChange[] }): Promise<{ jobId: string }> {
     if (MOCK) {
       const v = await mockState()
+      if (body.mode === 'repair' && body.changes?.length) {
+        if (!v.plan) throw new ApiError(400, 'Seat everyone first, then apply changes')
+        const changes = clone(body.changes)
+        return { jobId: mockStartJob('repair', () => {
+          const prev = v.plan!
+          const { summary, newly } = mockApplyInbox(v, changes)
+          v.plan = { ...v.plan!, version: prev.version + 1, mode: 'repair', changeSummary: summary, moves: [], newlySeated: newly,
+            eventVersion: v.event.version, solveMs: 2140, status: 'OPTIMAL', gapPct: 0, createdAt: new Date().toISOString() }
+          mockRescore(v)
+        }) }
+      }
       if (body.mode === 'repair' && body.change && 'id' in body.change && body.change.id === 'late-guptas') {
         if (!mockAfterGuptas) mockAfterGuptas = await loadJson<EventView>('event_after_guptas.json')
         const after = clone(mockAfterGuptas)
@@ -493,7 +667,12 @@ export const api = {
           v.plan = { ...clone(mockPlan0), version: 1, eventVersion: v.event.version, createdAt: new Date().toISOString() }
         } else if (v.plan) {
           v.plan = { ...v.plan, version: v.plan.version + 1, mode: 'fresh', changeSummary: null, moves: [], newlySeated: [],
-            eventVersion: v.event.version, createdAt: new Date().toISOString() }
+            eventVersion: v.event.version, createdAt: new Date().toISOString(), assignment: { ...v.plan.assignment }, evaluation: clone(v.plan.evaluation) }
+        }
+        // the venue may have changed (new heaters, colder hour): move families with elders or babies somewhere cozy
+        if (v.plan) {
+          for (const mv of mockWarmSwaps(v).moves) v.plan.assignment[mv.guest] = mv.to
+          mockRescore(v)
         }
       }) }
     }
@@ -562,6 +741,39 @@ export const api = {
   async ask(id: string, message: string, history: { role: 'user' | 'assistant'; text: string }[]): Promise<AskResult> {
     if (MOCK) return mockAsk(message)
     return http('POST', `/events/${encodeURIComponent(id)}/ask`, { message, history })
+  },
+
+  // --- Heater planner --------------------------------------------------------
+
+  /** Try 0..max heaters for the coldest hour, seating everyone each time; returns every option and the cheapest good one. */
+  async heatersPlan(id: string, pricePerHeater: number, maxHeaters?: number): Promise<HeaterPlan> {
+    if (MOCK) return mockHeatersPlan(pricePerHeater, maxHeaters)
+    return http('POST', `/events/${encodeURIComponent(id)}/heaters/plan`, maxHeaters ? { pricePerHeater, maxHeaters } : { pricePerHeater })
+  },
+
+  /** Put exactly these patio heaters on the lawn (angithis stay). The plan goes stale until it is re-seated. */
+  async heatersApply(id: string, positions: { x: number; y: number }[]): Promise<EventView> {
+    if (MOCK) {
+      const v = await mockState()
+      await sleep(500)
+      v.event.venue = withHeaters(v.event.venue, positions)
+      v.derived = deriveClimate(v.event.venue)
+      v.event.version += 1
+      return mockOut(v)
+    }
+    return http('POST', `/events/${encodeURIComponent(id)}/heaters/apply`, { positions })
+  },
+
+  // --- RSVP inbox ------------------------------------------------------------
+
+  /** Amazon Nova reads pasted WhatsApp messages or a screenshot and proposes seating changes. */
+  async inbox(id: string, input: { text?: string; image?: { format: string; data: string } }): Promise<InboxResult> {
+    if (MOCK) {
+      if (!input.text?.trim() && !input.image) throw new ApiError(400, 'Paste some messages or add a screenshot')
+      await sleep(2400)
+      return loadJson<InboxResult>('inbox.json')
+    }
+    return http('POST', `/events/${encodeURIComponent(id)}/inbox`, input)
   },
 
   // --- Night Watch ---------------------------------------------------------

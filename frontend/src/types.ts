@@ -293,6 +293,53 @@ export interface AskResult {
   jobId?: string
 }
 
+// ---------- Heater planner ----------
+
+export interface HeaterOption {
+  n: number
+  positions: { x: number; y: number }[]
+  cost: number
+  vulnerableCozy: number
+  vulnerableTotal: number
+  chillyGuests: number
+  cozyTables: number
+  seated: number
+}
+
+export interface HeaterPlan {
+  design: { hour: number; ambientC: number; source: string }
+  pricePerHeater: number
+  current: HeaterOption
+  options: HeaterOption[]
+  recommended: number
+  saving: number
+  note: string
+  candidates: { x: number; y: number }[]
+}
+
+// ---------- RSVP inbox ----------
+
+export type InboxChange =
+  | { remove: { match: string } }
+  | { update: { match: string; addNeeds?: Need[]; removeNeeds?: Need[]; age?: Age } }
+  | { addTo: { household: string; guests: Partial<Guest>[] } }
+  | { add: { household: { label: string; side: Side }; guests: Partial<Guest>[] } }
+
+export type InboxKind = 'cancel' | 'needs' | 'join_family' | 'new_family' | 'not_seating'
+
+export interface InboxProposal {
+  id: string
+  kind: InboxKind | string
+  title: string
+  detail: string
+  from: string
+  evidence: string
+  confidence: number | null
+  change: InboxChange | null
+}
+
+export interface InboxResult { summary: string; proposals: InboxProposal[] }
+
 export const PIPELINE_STEPS = [
   'Check feasibility',
   'Optimise seating',

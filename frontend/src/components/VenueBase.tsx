@@ -96,9 +96,11 @@ interface BaseProps {
   showSmoke?: boolean
   showLabels?: boolean
   dim?: boolean
+  /** fade today's heaters (while a new heater layout is previewed) */
+  dimHeaters?: boolean
 }
 
-export function VenueBase({ venue, heatGrid, showHeat = true, showSmoke = true, showLabels = true, dim = false }: BaseProps) {
+export function VenueBase({ venue, heatGrid, showHeat = true, showSmoke = true, showLabels = true, dim = false, dimHeaters = false }: BaseProps) {
   const heat = useHeatImage(heatGrid, 'heat')
   const smoke = useHeatImage(heatGrid, 'smoke')
   const step = heatGrid?.step ?? 1
@@ -148,7 +150,7 @@ export function VenueBase({ venue, heatGrid, showHeat = true, showSmoke = true, 
 
       {/* heaters */}
       {points.filter((f) => f.type === 'heater').map((f, i) => (
-        <g key={f.id}>
+        <g key={f.id} className={dimHeaters ? 'heater-faded' : undefined}>
           <circle cx={f.x} cy={f.y} r={f.radius * 0.42} fill="url(#heaterGlow)" className="heater-glow" style={{ animationDelay: `${i * 0.4}s` }} />
           <circle cx={f.x} cy={f.y} r={0.55} fill="#ffcf7a" stroke="#fff2d6" strokeWidth={0.12} filter="url(#glow)" />
           <title>{f.label}</title>

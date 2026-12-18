@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { EventView, JobStatus, Policies, Rule, Scenario, WatchState } from '../types'
+import type { EventView, InboxChange, JobStatus, Policies, Rule, Scenario, WatchState } from '../types'
 import { api, errorText, MOCK } from '../api'
 import { navigate } from '../lib/router'
 import { fmtInt } from '../lib/format'
@@ -16,9 +16,11 @@ import CarePanel from '../components/CarePanel'
 import AskDrawer from '../components/AskDrawer'
 import QrModal from '../components/QrModal'
 import NightWatch from '../components/NightWatch'
+import HeaterPlanner, { type HeaterPreview } from '../components/HeaterPlanner'
+import InboxModal from '../components/InboxModal'
 
 type LeftTab = 'guests' | 'rules' | 'care'
-type RightTab = 'plan' | 'details' | 'watch'
+type RightTab = 'plan' | 'details' | 'watch' | 'heaters'
 type JobKind = 'solve' | 'watch'
 interface Job { id: string | null; label: string; status: JobStatus | null; kind: JobKind }
 
@@ -36,9 +38,15 @@ export default function Planner({ id }: { id: string }) {
   const [conflictKind, setConflictKind] = useState<JobKind>('solve')
   const [watch, setWatch] = useState<WatchState | null>(null)
   const [watchSeen, setWatchSeen] = useState(false)
+  const [heatersSeen, setHeatersSeen] = useState(false)
+  const [hpPreview, setHpPreview] = useState<HeaterPreview | null>(null)
+  const [hpHidden, setHpHidden] = useState(false)
+  const onHeaterPreview = useCallback((p: HeaterPreview | null) => { setHpPreview(p); setHpHidden(false) }, [])
   const [anim, setAnim] = useState<{ pulse: Set<string>; fresh: Set<string>; moved: Set<string> }>({ pulse: EMPTY, fresh: EMPTY, moved: EMPTY })
   const [showDiff, setShowDiff] = useState(false)
   const [qr, setQr] = useState(false)
+  const [inbox, setInbox] = useState(false)
+  const [inboxKey, setInboxKey] = useState(0)
   const [saving, setSaving] = useState(false)
   const animTimer = useRef<number | undefined>(undefined)
   const alive = useRef(true)
@@ -53,6 +61,7 @@ export default function Planner({ id }: { id: string }) {
   const viewWatch = view?.watch
   useEffect(() => { if (viewWatch) setWatch(viewWatch) }, [viewWatch])
   useEffect(() => { if (rightTab === 'watch') setWatchSeen(true) }, [rightTab])
+  useEffect(() => { if (rightTab === 'heaters') setHeatersSeen(true) }, [rightTab])
 
   const applyView = useCallback((next: EventView, prev: EventView | null) => {
     const np = next.plan
@@ -155,6 +164,7 @@ export default function Planner({ id }: { id: string }) {
   const stale = !!plan && plan.eventVersion < view.event.version
   const busy = !!job && job.status?.status !== 'SUCCEEDED' && job.status?.status !== 'FAILED'
   const attending = view.event.guests.filter((g) => g.rsvp === 'yes').length
+  const heaterPreview = rightTab === 'heaters' && !hpHidden ? hpPreview : null
 
   return (
     <div className="planner">
@@ -172,6 +182,7 @@ export default function Planner({ id }: { id: string }) {
           {MOCK && <span className="pill pill-grey" title="Running on bundled demo data">offline demo</span>}
         </div>
         <div className="top-actions">
+          <button className="btn btn-ghost btn-small" onClick={() => setInbox(true)} disabled={!plan || busy} title="Paste WhatsApp messages or drop a screenshot">💬 RSVP inbox</button>
           <button className="btn btn-ghost btn-small" onClick={() => setQr(true)} disabled={!plan}>▦ Find-my-seat QR</button>
           <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/print`)} disabled={!plan}>⎙ Table cards</button>
         </div>
@@ -192,7 +203,7 @@ export default function Planner({ id }: { id: string }) {
       </aside>
 
       <main className="center">
-        {showDiff && plan?.changeSummary && <DiffBanner view={view} onPickGuest={pickGuest} onClose={() => setShowDiff(false)} />}
+        {showDiff && plan?.changeSummary && !heaterPreview && <DiffBanner view={view} onPickGuest={pickGuest} onClose={() => setShowDiff(false)} />}
         {!plan && !busy && (
           <div className="map-cta">
             <div>
@@ -203,7 +214,8 @@ export default function Planner({ id }: { id: string }) {
           </div>
         )}
         <VenueMap view={view} selectedTable={selectedTable} onSelectTable={selectTable} highlightGuest={highlightGuest}
-          pulseTables={anim.pulse} freshGuests={anim.fresh} movedGuests={anim.moved} onWeatherClick={() => setRightTab('watch')} />
+          pulseTables={anim.pulse} freshGuests={anim.fresh} movedGuests={anim.moved} onWeatherClick={() => setRightTab('watch')}
+          heaterPreview={heaterPreview} onClearPreview={() => setHpHidden(true)} />
         <AskDrawer eventId={id} onJob={(jobId) => runJob('Agent is re-seating', async () => ({ jobId }))} />
       </main>
 
@@ -216,6 +228,7 @@ export default function Planner({ id }: { id: string }) {
           <button className={`tab tab-watch${rightTab === 'watch' ? ' is-on' : ''}`} onClick={() => setRightTab('watch')}>
             Night watch{watch?.enabled && <i className="tab-dot" title="Watching the night" />}
           </button>
+          <button className={`tab${rightTab === 'heaters' ? ' is-on' : ''}`} onClick={() => setRightTab('heaters')}>Heaters</button>
         </div>
         {(watchSeen || rightTab === 'watch') && (
           <div className="panel-body" hidden={rightTab !== 'watch'}>
@@ -224,7 +237,13 @@ export default function Planner({ id }: { id: string }) {
               job={job?.kind === 'watch' ? job : null} jobError={conflictKind === 'watch' ? conflicts : null} busy={busy} />
           </div>
         )}
-        <div className="panel-body" hidden={rightTab === 'watch'}>
+        {(heatersSeen || rightTab === 'heaters') && (
+          <div className="panel-body" hidden={rightTab !== 'heaters'}>
+            <HeaterPlanner eventId={id} view={view} busy={busy} onView={setView} onPreview={onHeaterPreview}
+              onReseat={() => runJob('Seating around the new heaters', () => api.solve(id, { mode: 'fresh' }))} />
+          </div>
+        )}
+        <div className="panel-body" hidden={rightTab === 'watch' || rightTab === 'heaters'}>
           {rightTab === 'details' && selectedTable ? (
             <SelectionDetail view={view} tableId={selectedTable} highlightGuest={highlightGuest} onPickGuest={pickGuest} />
           ) : (
@@ -249,6 +268,14 @@ export default function Planner({ id }: { id: string }) {
                     </div>
                   )}
                   <ScorePanel plan={plan} />
+                  <button className="ib-card" onClick={() => setInbox(true)} disabled={busy}>
+                    <span className="ib-card-ico">💬</span>
+                    <span className="ib-card-body">
+                      <b>RSVP inbox</b>
+                      <span>Paste WhatsApp messages or drop a screenshot of the family group.</span>
+                    </span>
+                    <span className="ib-card-go">Open →</span>
+                  </button>
                   <Scenarios scenarios={view.scenarios} busy={busy}
                     onApply={(s: Scenario) => runJob(s.title, () => api.solve(id, { mode: 'repair', change: s }))} />
                   <div className="row gap8 resolve-row">
@@ -270,6 +297,15 @@ export default function Planner({ id }: { id: string }) {
       </aside>
 
       {qr && <QrModal eventId={id} eventName={view.event.name} onClose={() => setQr(false)} />}
+      {/* stays mounted while closed, so a half-read inbox is still there when you come back */}
+      <div hidden={!inbox}>
+        <InboxModal key={inboxKey} eventId={id} onClose={() => setInbox(false)}
+          onApply={(changes: InboxChange[], n: number) => {
+            setInbox(false)
+            setInboxKey((k) => k + 1)
+            runJob(`Applying ${n} RSVP change${n === 1 ? '' : 's'}`, () => api.solve(id, { mode: 'repair', changes }))
+          }} />
+      </div>
     </div>
   )
 }

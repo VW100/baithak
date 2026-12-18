@@ -3,6 +3,7 @@ import type { EventView, Guest, Table } from '../types'
 import { heatColor, SIDE_COLOR } from '../lib/colors'
 import { fmtC } from '../lib/format'
 import { fmtKmh, hourLabel } from '../lib/weather'
+import type { HeaterPreview } from './HeaterPlanner'
 import { PAD, VenueBase, VenueDefs } from './VenueBase'
 
 export interface Layers {
@@ -22,6 +23,9 @@ interface Props {
   movedGuests: Set<string>
   /** the weather badge opens the Night watch tab */
   onWeatherClick?: () => void
+  /** a heater layout being tried in the Heaters tab: ghost heaters + its heat-map */
+  heaterPreview?: HeaterPreview | null
+  onClearPreview?: () => void
 }
 
 const TABLE_R = 1.55
@@ -34,10 +38,11 @@ export function seatPos(t: Table, i: number): [number, number] {
 }
 
 export default function VenueMap(props: Props) {
-  const { view, selectedTable, onSelectTable, highlightGuest, pulseTables, freshGuests, movedGuests, onWeatherClick } = props
+  const { view, selectedTable, onSelectTable, highlightGuest, pulseTables, freshGuests, movedGuests, onWeatherClick, heaterPreview, onClearPreview } = props
   const { venue } = view.event
   const plan = view.plan
-  const metrics = view.derived.tableMetrics
+  const metrics = heaterPreview?.derived.tableMetrics ?? view.derived.tableMetrics
+  const heatGrid = heaterPreview?.derived.heatGrid ?? view.derived.heatGrid
   const [layers, setLayers] = useState<Layers>({ heat: true, smoke: true, sides: true, labels: true })
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null)
   const wrap = useRef<HTMLDivElement>(null)
@@ -96,7 +101,17 @@ export default function VenueMap(props: Props) {
       <svg className="venue-svg" viewBox={vb} preserveAspectRatio="xMidYMid meet" onClick={() => onSelectTable(null)} role="img"
         aria-label={`Seating map of ${venue.name}`}>
         <VenueDefs />
-        <VenueBase venue={venue} heatGrid={view.derived.heatGrid} showHeat={layers.heat} showSmoke={layers.smoke} showLabels={layers.labels} />
+        <VenueBase venue={venue} heatGrid={heatGrid} showHeat={layers.heat} showSmoke={layers.smoke} showLabels={layers.labels}
+          dimHeaters={!!heaterPreview?.replacing} />
+
+        {/* heaters being tried in the planner */}
+        {heaterPreview?.positions.map((p, i) => (
+          <g key={`${p.x}-${p.y}`} className="ghost-heater" style={{ animationDelay: `${i * 70}ms` }} pointerEvents="none">
+            <circle cx={p.x} cy={p.y} r={4.6} fill="url(#heaterGlow)" opacity={0.55} />
+            <circle cx={p.x} cy={p.y} r={2.2} className="ghost-ring" />
+            <circle cx={p.x} cy={p.y} r={0.6} className="ghost-dot" />
+          </g>
+        ))}
 
         {/* tables */}
         {venue.tables.map((t) => {
@@ -166,9 +181,17 @@ export default function VenueMap(props: Props) {
         ))}
       </div>
 
+      {heaterPreview && (
+        <div className="map-preview">
+          <span className="map-preview-dot" />
+          <span>Previewing <b>{heaterPreview.label}</b></span>
+          {onClearPreview && <button className="icon-btn" onClick={onClearPreview} aria-label="Stop previewing">✕</button>}
+        </div>
+      )}
+
       <div className="map-legend">
         <div className="lg-block">
-          <div className="legend-title">Feels-like tonight</div>
+          <div className="legend-title">{heaterPreview ? 'Feels-like (preview)' : 'Feels-like tonight'}</div>
           <div className="legend-ramp" />
           <div className="legend-ticks"><span>8°</span><span>13°</span><span>17°</span><span>21°C</span></div>
         </div>
