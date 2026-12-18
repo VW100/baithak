@@ -16,3 +16,5 @@ dist/
 .DS_Store
 video/out/
 video/tmp/
+!frontend/.env.production
+*.tsbuildinfo

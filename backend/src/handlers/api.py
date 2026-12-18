@@ -1,0 +1,244 @@
+"""HTTP API (API Gateway HTTP API -> this Lambda). See docs/API.md."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import secrets
+from datetime import datetime
+from typing import Any
+
+import boto3
+from botocore.exceptions import ClientError
+
+from baithak import changes, nova, scoring, service, store
+
+sfn = boto3.client("stepfunctions")
+SM_ARN = os.environ.get("STATE_MACHINE_ARN", "")
+MAX_TEXT = 4000
+
+
+class HttpError(Exception):
+    def __init__(self, status: int, msg: str):
+        super().__init__(msg)
+        self.status, self.msg = status, msg
+
+
+def resp(status: int, body: Any) -> dict:
+    return {"statusCode": status, "headers": {"content-type": "application/json"},
+            "body": json.dumps(body, ensure_ascii=False, default=str)}
+
+
+def _body(event: dict) -> dict:
+    raw = event.get("body") or "{}"
+    if event.get("isBase64Encoded"):
+        raw = base64.b64decode(raw).decode()
+    try:
+        b = json.loads(raw)
+    except json.JSONDecodeError:
+        raise HttpError(400, "Body must be JSON")
+    if not isinstance(b, dict):
+        raise HttpError(400, "Body must be a JSON object")
+    return b
+
+
+def _load(eid: str) -> tuple[dict, int]:
+    got = store.get_event(eid)
+    if not got:
+        raise HttpError(404, "No such event")
+    return got
+
+
+def _view(eid: str) -> dict:
+    ev, latest = _load(eid)
+    return service.view(ev, store.get_plan(eid, latest))
+
+
+ROUTES: list[tuple[str, re.Pattern, str]] = [
+    ("POST", re.compile(r"^/events$"), "create_event"),
+    ("GET", re.compile(r"^/events/(ev_[0-9a-f]{8})$"), "get_event"),
+    ("PUT", re.compile(r"^/events/(ev_[0-9a-f]{8})$"), "update_event"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/solve$"), "solve"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/check$"), "check"),
+    ("PUT", re.compile(r"^/events/(ev_[0-9a-f]{8})/plan$"), "save_plan"),
+    ("GET", re.compile(r"^/events/(ev_[0-9a-f]{8})/seat$"), "seat"),
+    ("GET", re.compile(r"^/jobs/(job-[0-9a-z-]{6,40})$"), "job"),
+    ("POST", re.compile(r"^/ai/rule$"), "ai_rule"),
+    ("POST", re.compile(r"^/ai/guests$"), "ai_guests"),
+    ("GET", re.compile(r"^/health$"), "health"),
+]
+
+
+def handler(event: dict, context: Any) -> dict:
+    method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
+    path = event.get("rawPath", "/")
+    if method == "OPTIONS":  # CORS preflight; API Gateway adds the CORS headers
+        return {"statusCode": 204, "body": ""}
+    try:
+        for m, rx, name in ROUTES:
+            mt = rx.match(path)
+            if m == method and mt:
+                return globals()["r_" + name](event, *mt.groups())
+        raise HttpError(404, f"No route for {method} {path}")
+    except HttpError as e:
+        return resp(e.status, {"error": e.msg})
+    except service.BadRequest as e:
+        return resp(400, {"error": str(e)})
+    except ClientError as e:
+        code = e.response.get("Error", {}).get("Code", "")
+        if code == "ConditionalCheckFailedException":
+            return resp(409, {"error": "Someone else changed this event. Reload and try again."})
+        print("ClientError", repr(e))
+        return resp(502, {"error": f"AWS error: {code}"})
+    except Exception as e:  # noqa: BLE001
+        print("Unhandled", repr(e))
+        return resp(500, {"error": "Something went wrong on our side."})
+
+
+# --- routes -----------------------------------------------------------------------------
+
+def r_health(event):
+    return resp(200, {"ok": True})
+
+
+def r_create_event(event):
+    b = _body(event)
+    ev = service.event_from_sample() if b.get("sample") else service.event_from_body(b)
+    store.put_event(ev)
+    return resp(201, {"id": ev["id"]})
+
+
+def r_get_event(event, eid):
+    return resp(200, _view(eid))
+
+
+def r_update_event(event, eid):
+    b = _body(event)
+    ev, _ = _load(eid)
+    before = ev["version"]
+    for k in ("name", "subtitle", "guests", "households", "rules", "policies"):
+        if k in b:
+            ev[k] = b[k]
+    for i, r in enumerate(ev["rules"]):
+        r.setdefault("id", f"R{i + 1}")
+    service.validate_event(ev)
+    ev["version"] = before + 1
+    store.save_event(ev, before)
+    return resp(200, _view(eid))
+
+
+def r_solve(event, eid):
+    b = _body(event)
+    ev, latest = _load(eid)
+    mode = b.get("mode", "fresh")
+    summary = None
+    if b.get("change"):
+        try:
+            new_ev, summary = changes.apply_change(ev, b["change"])
+        except ValueError as e:
+            raise HttpError(400, str(e))
+        new_ev["version"] = ev["version"] + 1
+        store.save_event(new_ev, ev["version"])
+        ev = new_ev
+        mode = "repair"
+    if mode == "repair" and not latest:
+        mode = "fresh"
+    job = f"job-{datetime.utcnow():%H%M%S}-{secrets.token_hex(4)}"
+    sfn.start_execution(stateMachineArn=SM_ARN, name=job, input=json.dumps({
+        "eventId": eid, "jobId": job, "mode": mode, "baselineVersion": latest if mode == "repair" else 0,
+        "changeSummary": summary,
+    }))
+    return resp(202, {"jobId": job})
+
+
+STEP_NAMES = ["Check feasibility", "Optimise seating", "Score & explain", "Write host summary", "Publish plan"]
+
+
+def r_job(event, job):
+    arn = SM_ARN.replace(":stateMachine:", ":execution:") + ":" + job
+    try:
+        d = sfn.describe_execution(executionArn=arn)
+    except sfn.exceptions.ExecutionDoesNotExist:
+        raise HttpError(404, "No such job")
+    hist = sfn.get_execution_history(executionArn=arn, maxResults=200)["events"]
+    steps = {n: {"name": n, "status": "pending"} for n in STEP_NAMES}
+    entered: dict[str, Any] = {}
+    current = None
+    for h in hist:
+        t = h["type"]
+        if t.endswith("StateEntered"):
+            name = h["stateEnteredEventDetails"]["name"]
+            if name in steps:
+                steps[name]["status"] = "running"
+                entered[name] = h["timestamp"]
+                current = name
+        elif t.endswith("StateExited"):
+            name = h["stateExitedEventDetails"]["name"]
+            if name in steps:
+                steps[name]["status"] = "done"
+                if name in entered:
+                    steps[name]["ms"] = int((h["timestamp"] - entered[name]).total_seconds() * 1000)
+    out: dict[str, Any] = {"status": d["status"], "steps": list(steps.values())}
+    if d["status"] == "SUCCEEDED":
+        o = json.loads(d.get("output") or "{}")
+        if o.get("outcome") == "conflicts":
+            out["status"] = "FAILED"
+            out["conflicts"] = o.get("conflicts") or []
+            for s in out["steps"]:
+                if s["status"] == "pending":
+                    s["status"] = "skipped"
+        else:
+            out["planVersion"] = o.get("planVersion")
+            if (o.get("narrate") or {}).get("Error"):
+                steps["Write host summary"]["status"] = "skipped"
+    elif d["status"] in ("FAILED", "TIMED_OUT", "ABORTED"):
+        out["status"] = "FAILED"
+        out["error"] = "The seating pipeline failed. Please try again."
+        if current:
+            steps[current]["status"] = "failed"
+    return resp(200, out)
+
+
+def r_check(event, eid):
+    b = _body(event)
+    ev, _ = _load(eid)
+    return resp(200, scoring.evaluate(ev, b.get("assignment") or {}))
+
+
+def r_save_plan(event, eid):
+    b = _body(event)
+    ev, _ = _load(eid)
+    v = store.next_plan_version(eid)
+    plan = service.make_plan(ev, {"assignment": b.get("assignment") or {}, "status": "MANUAL"},
+                             version=v, mode="manual", change_summary="Hand-edited by the host")
+    store.put_plan(eid, plan)
+    store.set_latest_plan(eid, v)
+    return resp(200, plan)
+
+
+def r_seat(event, eid):
+    q = (event.get("queryStringParameters") or {}).get("q", "")
+    ev, latest = _load(eid)
+    return resp(200, service.seat_lookup(ev, store.get_plan(eid, latest), q[:60]))
+
+
+def r_ai_rule(event):
+    b = _body(event)
+    text = (b.get("text") or "").strip()
+    if not text or len(text) > 500:
+        raise HttpError(400, "Describe the wish in up to 500 characters")
+    ev, _ = _load(b.get("eventId", ""))
+    out = nova.parse_rule(ev, text)
+    if out["rule"]:
+        nums = [int(r["id"][1:]) for r in ev["rules"] if re.fullmatch(r"R\d+", r.get("id", ""))]
+        out["rule"]["id"] = f"R{max(nums + [0]) + 1}"
+    return resp(200, out)
+
+
+def r_ai_guests(event):
+    b = _body(event)
+    text = (b.get("text") or "").strip()
+    if not text or len(text) > 12000:
+        raise HttpError(400, "Paste up to 12,000 characters")
+    return resp(200, nova.parse_guests(text))

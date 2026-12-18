@@ -25,11 +25,12 @@ from . import model as M
 
 W_HEARING = 4
 W_KIDS_FIRE = 3
-W_NEAR = 3
+W_NEAR = 2
 W_TOGETHER = 1200
 W_SOFT_APART = 2500
 W_SIDE = 60
 W_STAY = 1000
+W_CHILL = 2500  # per elder/infant at a chilly (<14C) table: worth moving a family of 2-3 adults
 
 
 def _close_pairs(c: M.Compiled, ta: list[str], tb: list[str], min_m: float) -> list[tuple[str, str]]:
@@ -121,6 +122,8 @@ def _build(c: M.Compiled, baseline: dict[str, str] | None, diagnose: bool):
                 coef = 0
                 if pol.get("keepWarm", True):
                     coef += u.cold_weight * round(100 * met["warmth"])
+                    if met["band"] == "chilly":
+                        coef -= W_CHILL * u.vulnerable
                 if pol.get("quietForHearing", True) and u.hearing:
                     coef -= W_HEARING * u.hearing * round(100 * met["noise"])
                 if pol.get("kidsAwayFromFire", True) and u.kids:
@@ -174,9 +177,62 @@ def _build(c: M.Compiled, baseline: dict[str, str] | None, diagnose: bool):
                     if (u.id, t) in x:
                         obj.append(W_STAY * u.size * x[u.id, t])
                         m.AddHint(x[u.id, t], 1)
+        else:
+            # Warm start: a greedy plan gives CP-SAT a good incumbent in milliseconds,
+            # so the search spends its time improving instead of finding a first plan.
+            placed = greedy(c)
+            for (uid, t), var in x.items():
+                if uid in placed:
+                    m.AddHint(var, 1 if placed[uid] == t else 0)
 
         m.Maximize(sum(obj))
     return m, x, lits, meaning
+
+
+def greedy(c: M.Compiled) -> dict[str, str]:
+    """Most-constrained-first greedy seating that respects every hard rule."""
+    free = {t["id"]: t["seats"] for t in c.tables}
+    wslots = {t["id"]: t.get("wheelchairSlots", 0) for t in c.tables}
+    apart: dict[str, list[tuple[str, float]]] = {}
+    group_of: dict[str, str] = {}
+    for r in c.rules:
+        if r["type"] == "apart" and r.get("hard", True):
+            for a in M.units_for(c, r.get("a", [])):
+                for b in M.units_for(c, r.get("b", [])):
+                    if a != b:
+                        apart.setdefault(a, []).append((b, float(r.get("minMeters", 10))))
+                        apart.setdefault(b, []).append((a, float(r.get("minMeters", 10))))
+        elif r["type"] == "together":
+            for uid in M.units_for(c, r.get("who", [])):
+                group_of.setdefault(uid, r["id"])
+    placed: dict[str, str] = {}
+    group_tables: dict[str, set[str]] = {}
+
+    def value(u: M.Unit, t: str) -> float:
+        met = c.metrics[t]
+        v = u.cold_weight * 100 * met["warmth"] - W_HEARING * u.hearing * 100 * met["noise"] \
+            - W_KIDS_FIRE * u.kids * 100 * c.fire[t]
+        if met["band"] == "chilly":
+            v -= W_CHILL * u.vulnerable
+        g = group_of.get(u.id)
+        if g and t in group_tables.get(g, set()):
+            v += 5000
+        return v
+
+    order = sorted(c.units, key=lambda u: (len(u.allowed), -(100 * u.vulnerable + u.cold_weight), -u.size))
+    for u in order:
+        for t in sorted(u.allowed, key=lambda t: -value(u, t)):
+            if free[t] < u.size or wslots[t] < u.wheelchairs:
+                continue
+            if any(o in placed and c.dist[(t, placed[o])] < mm for o, mm in apart.get(u.id, [])):
+                continue
+            placed[u.id] = t
+            free[t] -= u.size
+            wslots[t] -= u.wheelchairs
+            if u.id in group_of:
+                group_tables.setdefault(group_of[u.id], set()).add(t)
+            break
+    return placed
 
 
 def solve(event: dict, baseline: dict[str, str] | None = None, time_limit: float = 12.0,

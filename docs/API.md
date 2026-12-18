@@ -1,0 +1,67 @@
+# Baithak HTTP API (v1)
+
+Base URL: API Gateway HTTP API (`VITE_API_URL` in the frontend). JSON in, JSON out. CORS open.
+IDs: events `ev_xxxxxxxx`, guests `G001…`, households `H001…`, tables `T01…`, rules `R1…`.
+
+## Shapes
+
+```ts
+type Venue = { name: string; ambientC: number; nightOf: string; wind: {fromDeg:number; kmh:number; label:string};
+  width: number; height: number;                        // metres, +x east, +y south (screen space)
+  tables: {id:string; label:string; x:number; y:number; seats:number; accessible:boolean; wheelchairSlots:number; vip:boolean}[];
+  features: Feature[] };
+type Feature =
+  | {id:string; type:'stage'|'dj'|'buffet'|'washroom'|'aisle'|'ramp'; label:string; x:number; y:number; w:number; h:number; noiseRadius?:number}
+  | {id:string; type:'gate'; label:string; x:number; y:number; radius:number; strength:number}
+  | {id:string; type:'heater'; label:string; x:number; y:number; radius:number; strength:number}
+  | {id:string; type:'angithi'; label:string; x:number; y:number; radius:number; strength:number; smokeRadius:number};
+type Guest = { id:string; name:string; household:string; side:'bride'|'groom'|'both';
+  age:'elder'|'adult'|'teen'|'child'|'infant'; needs:('wheelchair'|'walker'|'hearing'|'smoke_sensitive'|'cold_sensitive')[];
+  relation:string; rsvp:'yes'|'no'; late?:boolean };
+type Household = { id:string; label:string; side:'bride'|'groom'|'both' };
+type Rule =
+  | {id; type:'apart'; a:string[]; b:string[]; minMeters:number; hard:boolean; text:string; reason?:string; enabled?:boolean}
+  | {id; type:'together'; who:string[]; hard:boolean; text:string}
+  | {id; type:'near'|'far'; who:string[]; feature:'stage'|'washroom'|'buffet'|'dj'|'ramp'|'heater'; hard:boolean; text:string}
+  | {id; type:'pin'; who:string[]; table:string; hard:boolean; text:string};
+type Policies = { wheelchairAccess; smokeFree; keepWarm; quietForHearing; kidsAwayFromFire; sideHarmony: boolean };
+
+type TableMetric = { warmth:number; feelsC:number; band:'cozy'|'okay'|'chilly'; draught:number; smoke:number; noise:number;
+  nearestHeat:{id:string|null; m:number}; nearestGate:{id:string|null; m:number};
+  dist:{stage:number; buffet:number; washroom:number; dj:number; ramp:number} };
+type HeatGrid = { step:number; nx:number; ny:number; feelsC:number[] /* row-major: index = j*nx + i, point (i*step, j*step) */; smoke:(0|1)[] };
+
+type Evaluation = { score:number /*0-100*/;
+  cards:{key:'seated'|'warm'|'feuds'|'wheelchair'|'smoke'|'hearing'|'wishes'|'harmony'; label:string; value:number; total:number; extra?:string}[];
+  violations:{kind:string; text:string; table?:string; guest?:string; rule?:string; unit?:string}[];   // hard-rule breaks (manual edits)
+  rules: Record<ruleId, {ok:boolean; detail:string; meters?:number; tables?:string[]; na?:boolean}>;
+  tables: Record<tableId, {guests:string[]; used:number; seats:number; feelsC:number; band:string; smoke:boolean; sides:string[]}>;
+  reasons: Record<unitId /* = household id, or "H012#2" for a split family */, string[]>;   // "why here" bullets, ✓/✗ prefixed for rules
+  unseated: string[] };
+
+type Plan = { version:number; createdAt:string; mode:'fresh'|'repair'|'manual'; eventVersion:number;
+  changeSummary:string|null; status:'OPTIMAL'|'FEASIBLE'|'MANUAL';
+  assignment: Record<guestId, tableId>; unitOfGuest: Record<guestId, unitId>;
+  moves:{guest:string; from:string; to:string}[]; newlySeated:string[];
+  gapPct:number; solveMs:number; stats:{families:number; tables:number; variables:number; constraints:number};
+  evaluation: Evaluation; narrative: string|null };
+type Scenario = { id:string; title:string; detail:string; add?|update?|remove?: object };   // canned last-minute RSVP changes
+```
+
+## Endpoints
+
+| Method & path | Body | Returns |
+|---|---|---|
+| `POST /events` | `{sample:true}` or `{name, subtitle?, venue, households, guests, rules, policies}` | `201 {id}` |
+| `GET /events/{id}` | | `{event:{id,name,subtitle,venue,households,guests,rules,policies,version}, derived:{tableMetrics:Record<tableId,TableMetric>, heatGrid}, plan:Plan\|null, scenarios:Scenario[]}` |
+| `PUT /events/{id}` | any of `{name, guests, households, rules, policies}` | same as GET (version bumped; `plan.eventVersion < event.version` means "plan is stale") |
+| `POST /events/{id}/solve` | `{mode:'fresh'}` or `{mode:'repair', change?: Scenario-like {add\|update\|remove}}` | `202 {jobId}`: runs the Step Functions pipeline. With `change`, the change is applied to the event first. |
+| `GET /jobs/{jobId}` | | `{status:'RUNNING'\|'SUCCEEDED'\|'FAILED', steps:{name:string; status:'pending'\|'running'\|'done'\|'failed'\|'skipped'; ms?:number}[], planVersion?:number, conflicts?:{kind,text}[], error?:string}` |
+| `POST /events/{id}/check` | `{assignment}` | `Evaluation` (instant score of a hand-edited plan) |
+| `PUT /events/{id}/plan` | `{assignment}` | `Plan` (saved as mode `manual`) |
+| `GET /events/{id}/seat?q=<name>` | | `{event:{name,subtitle}, venue, matches:{guestId,name,relation,table:{id,label,x,y},feelsC,band,tablemates:string[]}[]}` (public guest lookup) |
+| `POST /ai/rule` | `{eventId, text}` | `{rule:Rule\|null, interpretation:string, unresolved:string[]}` (Amazon Nova turns plain words into a rule) |
+| `POST /ai/guests` | `{text}` | `{households:Household[], guests:Guest[], notes:string}` (Amazon Nova parses a messy WhatsApp-style list) |
+| `POST /events/{id}/ask` | `{message, history?:{role:'user'\|'assistant', text}[]}` | `{reply:string, actions:{type:string, detail:string}[], jobId?:string}` (Strands agent "Ask Baithak") |
+
+Pipeline step names (in order): `Check feasibility`, `Optimise seating`, `Score & explain`, `Write host summary`, `Publish plan`.

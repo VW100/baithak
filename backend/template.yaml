@@ -1,0 +1,258 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Baithak, a winter-wedding seating solver (API Gateway, Lambda, Step Functions, DynamoDB, Bedrock Nova).
+
+Parameters:
+  NovaModelId:
+    Type: String
+    Default: global.amazon.nova-2-lite-v1:0
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [x86_64]
+    Timeout: 29
+    MemorySize: 1024
+    LoggingConfig:
+      LogFormat: JSON
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref Table
+        NOVA_MODEL_ID: !Ref NovaModelId
+        PYTHONUNBUFFERED: "1"
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: false }
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST, PUT, OPTIONS]
+        AllowHeaders: [content-type]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 40
+        ThrottlingRateLimit: 20
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/core/
+      Handler: handlers.api.handler
+      Description: Baithak HTTP API
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Statement:
+            - Effect: Allow
+              Action: [states:StartExecution]
+              Resource: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline
+            - Effect: Allow
+              Action: [states:DescribeExecution, states:GetExecutionHistory]
+              Resource: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:baithak-seating-pipeline:*
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:Converse]
+              Resource: "*"
+      Events:
+        Proxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /{proxy+}
+            Method: ANY
+
+  AgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/agent/
+      Handler: handlers.agent.handler
+      Description: Ask Baithak (Strands Agents + Amazon Nova)
+      Timeout: 29
+      MemorySize: 1536
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Statement:
+            - Effect: Allow
+              Action: [states:StartExecution]
+              Resource: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream, bedrock:Converse, bedrock:ConverseStream]
+              Resource: "*"
+      Events:
+        Ask:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /events/{id}/ask
+            Method: POST
+
+  PipelineFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/core/
+      Handler: handlers.pipeline.handler
+      Description: Seating pipeline steps (check, score & explain, host summary)
+      Timeout: 60
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:Converse]
+              Resource: "*"
+
+  SolverFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/solver/
+      Handler: handlers.solve.handler
+      Description: CP-SAT seating optimiser (Google OR-Tools)
+      Timeout: 120
+      MemorySize: 3008
+      Environment:
+        Variables:
+          FRESH_SECONDS: "20"
+          REPAIR_SECONDS: "8"
+          SOLVER_WORKERS: "4"
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+
+  PipelineLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/vendedlogs/states/baithak-seating-pipeline
+      RetentionInDays: 14
+
+  SeatingPipeline:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: baithak-seating-pipeline
+      Type: STANDARD
+      Logging:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup: { LogGroupArn: !GetAtt PipelineLogs.Arn }
+      Policies:
+        - LambdaInvokePolicy: { FunctionName: !Ref PipelineFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref SolverFunction }
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - CloudWatchLogsFullAccess
+      DefinitionSubstitutions:
+        PipelineFn: !GetAtt PipelineFunction.Arn
+        SolverFn: !GetAtt SolverFunction.Arn
+        TableName: !Ref Table
+      Definition:
+        Comment: Check -> optimise (CP-SAT) -> score & explain -> Nova host summary -> publish
+        StartAt: Check feasibility
+        States:
+          Check feasibility:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: ${PipelineFn}
+              Payload: { action: check, eventId.$: $.eventId }
+            ResultSelector: { ok.$: $.Payload.ok, conflicts.$: $.Payload.conflicts }
+            ResultPath: $.check
+            Retry: [{ ErrorEquals: [Lambda.ServiceException, Lambda.TooManyRequestsException], MaxAttempts: 2 }]
+            Next: Feasible?
+          Feasible?:
+            Type: Choice
+            Choices: [{ Variable: $.check.ok, BooleanEquals: true, Next: Optimise seating }]
+            Default: Report clash (precheck)
+          Optimise seating:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: ${SolverFn}
+              Payload:
+                eventId.$: $.eventId
+                jobId.$: $.jobId
+                mode.$: $.mode
+                baselineVersion.$: $.baselineVersion
+            ResultSelector: { ok.$: $.Payload.ok, conflicts.$: $.Payload.conflicts, status.$: $.Payload.status }
+            ResultPath: $.solve
+            TimeoutSeconds: 150
+            Retry: [{ ErrorEquals: [Lambda.ServiceException, Lambda.TooManyRequestsException], MaxAttempts: 2 }]
+            Next: Solved?
+          Solved?:
+            Type: Choice
+            Choices: [{ Variable: $.solve.ok, BooleanEquals: true, Next: Score & explain }]
+            Default: Report clash (solver)
+          Score & explain:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: ${PipelineFn}
+              Payload:
+                action: score
+                eventId.$: $.eventId
+                jobId.$: $.jobId
+                mode.$: $.mode
+                changeSummary.$: $.changeSummary
+            ResultSelector: { planVersion.$: $.Payload.planVersion, score.$: $.Payload.score }
+            ResultPath: $.score
+            Next: Write host summary
+          Write host summary:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: ${PipelineFn}
+              Payload:
+                action: narrate
+                eventId.$: $.eventId
+                planVersion.$: $.score.planVersion
+            ResultSelector: { ok.$: $.Payload.ok }
+            ResultPath: $.narrate
+            Catch: [{ ErrorEquals: [States.ALL], ResultPath: $.narrate, Next: Publish plan }]
+            Next: Publish plan
+          Publish plan:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: ${TableName}
+              Key:
+                PK: { S.$: "States.Format('EVENT#{}', $.eventId)" }
+                SK: { S: META }
+              UpdateExpression: SET latestPlan = :v
+              ExpressionAttributeValues:
+                ":v": { N.$: "States.Format('{}', $.score.planVersion)" }
+            ResultPath: null
+            Next: Done
+          Done:
+            Type: Pass
+            Parameters: { outcome: plan, planVersion.$: $.score.planVersion, score.$: $.score.score, narrate.$: $.narrate }
+            End: true
+          Report clash (precheck):
+            Type: Pass
+            Parameters: { outcome: conflicts, conflicts.$: $.check.conflicts }
+            End: true
+          Report clash (solver):
+            Type: Pass
+            Parameters: { outcome: conflicts, conflicts.$: $.solve.conflicts }
+            End: true
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  TableName:
+    Value: !Ref Table
+  StateMachineArn:
+    Value: !Ref SeatingPipeline
