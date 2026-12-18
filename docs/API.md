@@ -123,6 +123,6 @@ Guests now also carry `diet: 'veg'\|'jain'\|'nonveg'\|'baby'` (demo data; parsed
 | Method & path | Body | Returns |
 |---|---|---|
 | `GET /events/{id}/plans` | | `{plans:[{version, createdAt, mode:'fresh'\|'repair'\|'manual', changeSummary, status, score, moves, newlySeated, eventVersion, current}]}` newest first |
-| `POST /events/{id}/plans/{version}/restore` | | same as GET event: a NEW plan version copying that plan's seats, re-scored against the current guest list (guests added since then show as unseated: re-seat with minimal moves to place them) |
+| `POST /events/{id}/plans/{version}/restore` | | same as GET event: a NEW plan version copying that plan's seats, re-scored against the current guest list (guests added since then show as unseated: re-seat with minimal moves to place them). Plans store `conditions:{ambientC, wind, planned}`; restoring also puts those back on the venue (so undoing a Night Watch drill reverts the weather too). |
 
 Example: `frontend/public/mock/plans.json`.
