@@ -456,6 +456,15 @@ def r_plan_restore(event, eid, version):
     old = store.get_plan(eid, int(version))
     if not old:
         raise HttpError(404, "No such plan version")
+    cond = old.get("conditions")
+    if cond and (cond.get("ambientC") != ev["venue"].get("ambientC") or cond.get("wind") != ev["venue"].get("wind")):
+        before = ev["version"]
+        ev = json.loads(json.dumps(ev))
+        ev["venue"]["ambientC"], ev["venue"]["wind"] = cond["ambientC"], cond["wind"]
+        if cond.get("planned"):
+            ev.setdefault("weather", {})["planned"] = cond["planned"]
+        ev["version"] = before + 1
+        store.save_event(ev, before)
     guests = {g["id"] for g in ev["guests"] if g.get("rsvp", "yes") == "yes"}
     tables = {t["id"] for t in ev["venue"]["tables"]}
     assignment = {g: t for g, t in old["assignment"].items() if g in guests and t in tables}

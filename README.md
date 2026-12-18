@@ -1,6 +1,6 @@
 # Baithak
 
-Seating planner for Indian winter weddings. It keeps Dadi warm, keeps the feuding uncles apart, and re-seats a 400 guest reception in a few seconds when the Guptas call to say six more of them are coming.
+Seating planner for Indian winter weddings. It keeps Dadi warm, keeps the feuding uncles apart, and handles the night itself: the cold creeping in at 11 pm, the smoke changing direction, the WhatsApp RSVPs that keep arriving, and Bauji who needs a wheelchair escort from the gate.
 
 **Live app:** https://baithak-dfbi9s.amplify.app
 **Demo video:** _(link added at submission)_
@@ -11,21 +11,42 @@ Built for WeMakeDevs × AWS WinterHacks, December 2026.
 
 ## The problem
 
-Shaadi season peaks in December, and a lot of receptions happen on open lawns at night. At 8°C, where you sit matters. Close to a patio heater it's pleasant. Next to the side gate that opens onto a field it's miserable. The angithi keeps people warm, but its smoke drifts with the wind, which is bad news for anyone with asthma.
+Shaadi season peaks in December, and a lot of receptions happen on open lawns at night. At 8°C, where you sit matters. Near a patio heater it's pleasant. By the gate that opens onto a field it's miserable. The angithi keeps people warm, but its smoke drifts with the wind, which is bad news for anyone with asthma.
 
-Seating is usually done on a printed sheet by one stressed family member. On top of the cold, they're juggling who has a wheelchair, which uncles haven't spoken since the property dispute, and which friend groups will sulk if split up. Then on the day itself the RSVPs keep changing, and redoing the sheet by hand means moving half the hall.
+Seating is usually done on a printed sheet by one stressed family member. On top of the cold, they're juggling who has a wheelchair, which uncles haven't spoken since the property dispute, and which friend groups will sulk if split up. Then the RSVPs keep changing in the family WhatsApp group, the tent house places heaters by feel, and on the night itself it gets colder than anyone planned for.
 
-Baithak does that juggling for them.
+There are good tools for sending invites on WhatsApp, and drag-and-drop seating charts. I couldn't find anything that thinks about the physical night: the cold, the smoke, the distances, the changes after the plan is printed. That's the gap Baithak tries to fill.
 
 ## What it does
 
-- **Reads the venue like a heat map.** Every heater, angithi, open gate and the wind direction feed a simple micro-climate model. Each table gets a "feels like" temperature (17.9°C at table 4, 9°C by the side gate), and the smoke plume is mapped so asthmatic guests never land in it.
-- **Seats everyone with a real optimiser.** Families sit together, wheelchair users get the paved aisle, feuds are hard constraints measured in metres, elders and babies get the warm tables, and friend groups stay together where possible. Under the hood it's a CP-SAT model with about 6,000 yes/no decisions for 400 guests.
-- **Takes rules in plain words.** Type "Pappu chacha and Kunal should not be at the same table" and Amazon Nova turns it into a rule with the right two guests. It understands chacha, mama, bua, mausi and friends.
-- **Handles last-minute changes without chaos.** When a family is added, someone drops out, or Mausi sprains her ankle at the sangeet and now needs a wheelchair, the plan is repaired, not redone. The solver gets a big reward for leaving people where they were, so it moves as few families as possible. The map then animates exactly who moved.
-- **Explains itself.** Click any table to see why each family is there ("Table 4 feels like 17.9°C, 5 m from the stage heater", "✓ 32 m away from Tinku Mama"). If two rules can't both be true, it names the clashing rules instead of just failing.
-- **Ask Baithak.** A small chat agent for the host. "Where is Bauji sitting?", "Who among the elders is in the cold?", "Bunty can't come, he has exams" all work. It records the change and starts the re-seat itself.
-- **Find my seat.** A QR code for the gate. Guests type their name and see their table, who they're sitting with, and a path from the entrance.
+**Before the wedding**
+- **Reads the venue like a heat map.** Every heater, angithi, open gate and the wind feed a small micro-climate model, so each table gets a "feels like" temperature and a smoke level.
+- **Seats everyone with a real optimiser.** Families sit together, wheelchair users get the paved aisle, feuds are kept apart by real distances, elders and babies get the warm tables, and friend groups stay together where possible. Three CP-SAT searches run in parallel and the best plan wins.
+- **Rules in plain words.** "Pappu chacha and Kunal should not be at the same table" becomes a rule with the right two guests. Amazon Nova understands chacha, mama, bua and mausi.
+- **Plans for the real forecast.** The demo wedding is in Amritsar on 23 Dec, and the plan uses that night's live forecast for the dinner hour. (On 18 Dec the forecast said 11.5°C at 9 pm, dropping to 8.6°C with dense fog by 11 pm; by that evening it had changed to a milder 12.4°C. Real forecasts move, which is exactly why Night Watch exists.)
+- **Heater planner.** "Do we have enough heaters?" Baithak sizes them for the coldest hour of the night. It sizes them for the coldest forecast hour minus a safety margin (2°C by default, because forecasts move). On the evening of 18 Dec the forecast said 12.4°C at 11 pm. Sized for 10.4°C, the demo lawn's 9 heaters placed by feel left 15 guests at chilly tables, while 4 heaters in the planned spots left nobody below 14°C and kept every elder and baby cozy. I checked both with the full solver, not just the quick estimate. You enter the tent house's quote and see the cost.
+- **Venue from a photo.** Snap the tent house's hand-drawn layout. Nova turns it into tables, gates, stage, heaters and angithis, ready to seat.
+
+**When things change**
+- **RSVP inbox.** Paste the family group's messages or drop a screenshot. "Dinesh ji ki mummy bhi aayengi, chalne mein dikkat hai" becomes "+1 with Rekha Bua's family (walker)"; "Pinky ko khaansi hai, dhuen se door rakhna" becomes "Pinky: smoke-sensitive". You approve, and only the people affected move.
+- **Repairs, not redos.** The solver gets a big reward for every guest it leaves alone. Adding the Gupta family (+6, with 88-year-old Bauji in a wheelchair and a 6-month-old) moves one or two small families, and the result is proven optimal.
+- **Explains itself.** Click any table to see why each family is there. If two rules can't both be true, it names exactly which ones clash.
+- **Ask Baithak.** A chat agent for the host: "Where is Dadi?", "Do we have enough heaters? Tent wala charges 2500", "Anyone waiting at the gate?", "Bunty can't come".
+
+**On the night**
+- **Night Watch.** Every hour from 5 pm to 2 am, Baithak looks an hour ahead in the forecast. If it will turn colder or the smoke will drift onto someone, it re-seats only the guests who'd be affected and emails the host. You can also rehearse: "what if it's 3°C colder than forecast at 11?" On the demo, that drill catches that the groom's Nani and her 4-month-old grandson would lose their cozy table, and moves just them. It also warns about fog for the drive home.
+- **Find my seat.** One QR code at the gate. Guests type their name and see their table, who they're sitting with, and the way from the entrance.
+- **Escort help.** From that same page, a guest (or Dadi's grandson) can ask for a wheelchair escort. Volunteers at the gate get a live queue with the table and the path.
+- **Caterer sheet and chai rounds.** Veg, Jain and non-veg counts per table, and hot drinks sent to the coldest tables first.
+
+## Try it in two minutes
+
+1. Open the live app, then **Open the demo wedding**, then **Seat everyone**. Watch the Step Functions pipeline run, then click on Dadi's table.
+2. **Night watch** tab: run the real check for **11 pm**, then the **3°C colder** drill. The drill finds who would get cold and re-seats just them. Plan history can undo it.
+3. **RSVP inbox** (top bar): **Try the demo screenshot**, then **Read messages**, then **Apply & re-seat**.
+4. **Heaters** tab: **Plan heaters**. Click a bar to preview the layout on the map.
+5. Back on the home page: **Plan your own lawn from a photo**, then try the sample sketch.
+6. **Find-my-seat QR**: open it on your phone and ask for an escort, then open the volunteer queue.
 
 ## Where AWS fits
 
@@ -34,26 +55,28 @@ Baithak does that juggling for them.
 | Piece | AWS service | What it does here |
 |---|---|---|
 | Frontend | **AWS Amplify Hosting** | Serves the React app |
-| API | **Amazon API Gateway** (HTTP API) + **AWS Lambda** | Events, rules, plans, guest lookup |
-| Seating pipeline | **AWS Step Functions** | Check feasibility, then race three solver runs in parallel (Map state), keep the best, score and explain it, write the summary, publish. The UI shows these steps live. |
-| Optimiser | **AWS Lambda** (3 GB) | Google OR-Tools CP-SAT, packaged as Linux wheels without Docker |
-| Storage | **Amazon DynamoDB** | Events and every plan version (single table, on-demand) |
-| Language | **Amazon Bedrock (Amazon Nova 2 Lite)** | Plain-words rules, messy guest lists, and the short host summary |
-| Agent | **Strands Agents** on Lambda | "Ask Baithak", with tools for lookups, RSVP changes, rules and re-seating |
+| API | **Amazon API Gateway** (HTTP API) + **AWS Lambda** | Events, plans, rules, heater planner, inbox, venue import, escort queue |
+| Seating pipeline | **AWS Step Functions** | Check feasibility, three CP-SAT runs in parallel (Map state), score and explain, Nova summary, publish (direct DynamoDB write). The UI shows the steps live. |
+| Optimiser | **AWS Lambda** (3 GB, ×3 in parallel) | Google OR-Tools CP-SAT, packaged as Linux wheels without Docker |
+| Night Watch | **Amazon EventBridge Scheduler** + **AWS Lambda** + **Amazon SNS** | Hourly checks on the wedding night, minimal re-seat, email to the host |
+| Storage | **Amazon DynamoDB** | Events, every plan version, the watch log, escort requests |
+| Language and vision | **Amazon Bedrock (Amazon Nova 2 Lite)** | Plain-word rules, WhatsApp texts and screenshots, layout sketches, guest lists, host summaries |
+| Agent | **Strands Agents** on Lambda | "Ask Baithak", with 11 tools |
 | Infra as code | **AWS SAM** | One `template.yaml` for the whole backend |
 
-The last step in the pipeline ("Publish plan") is a direct Step Functions to DynamoDB call, with no Lambda in between.
+The weather comes from Open-Meteo (free, no key).
 
-## How the hard part works
+## How the hard parts work
 
-The brief for this idea said the hard part is finding a workable plan when everyone wants the same warm tables, then adjusting it when a family RSVPs at the last minute. Here's what I did:
-
-1. **Families are the unit, not people.** A household always shares a table, so I seat households. That's about 155 decisions instead of 400, and families are never split by construction.
-2. **Hard rules stay hard.** Seats per table, wheelchair spots, smoke-free seats for asthmatic guests, pinned VIP tables, and "keep apart by N metres" (turned into banned table pairs). These are never traded off against comfort.
-3. **Comfort is a weighted score.** Warmth counts more for infants (8) and elders (6) than for adults (1). There's an extra penalty for leaving any elder or infant at a table that feels below 14°C. Hearing-aid users are kept away from the DJ, kids away from the open fire, and friend groups together.
-4. **Three solvers race.** Lambda tops out at 3 GB (about two vCPUs) on this account, so instead of one long solve, Step Functions runs three CP-SAT searches in parallel with different seeds, one of them without the greedy warm start, and keeps whichever scores best.
-5. **Repairs are a separate objective.** On a change, the previous plan becomes a starting hint, and every guest who stays put earns a large bonus. In testing, adding the Gupta family (including Bauji, 88, in a wheelchair, and a six-month-old) moves one or two small families and puts the Guptas on a warm aisle table. The result is proven optimal, and the whole pipeline on AWS takes under 10 seconds.
-6. **Clashes get explained.** If the model is infeasible, a second pass wraps every hard rule in an assumption and asks CP-SAT for an infeasible subset. You get "These can't all be true at once: Pappu Chacha at table 12; Tinku Mama at table 13; Keep Pappu Chacha and Tinku Mama far apart" instead of "no solution".
+1. **Families are the unit, not people.** A household always shares a table, so I seat households. That's about 155 decisions instead of 400, and families are never split.
+2. **Hard rules stay hard.** Seats, wheelchair spots, smoke-free seats for asthmatic guests, pinned VIP tables, and "keep apart by N metres" (turned into banned table pairs) are never traded for comfort.
+3. **Comfort matches what the host sees.** Warmth counts more for babies and elders. There's a bonus for every elder or baby at a cozy table (17°C and up) and a big penalty for any at a chilly one (below 14°C).
+4. **Three solvers race.** Lambda tops out at 3 GB (about two vCPUs) on this account, so Step Functions runs three CP-SAT searches in parallel with different seeds, one without the greedy warm start, and keeps the best. The warm start seats friend groups as one block first, which the search finds hard to do one person at a time.
+5. **Repairs are a separate objective.** The previous plan becomes the starting hint, and every guest who stays put earns a large bonus. During a repair, keeping an elder or baby cozy is worth more than leaving a family of adults where they were.
+6. **Night Watch only acts when someone is hurt.** "It's 3°C colder" isn't enough on its own. It re-seats only if an elder or baby would lose their cozy table, or the smoke would reach an asthmatic guest. Otherwise it logs "the plan holds".
+7. **Heater planner works backwards.** It adds heaters one at a time where they create the most useful warm seats at the coldest forecast hour (minus the safety margin). It checks every option by seating everyone, and recommends the smallest number that leaves nobody chilly. Heaters never go in the wheelchair aisle or next to an angithi.
+8. **Sketches get cleaned up.** Nova places tables roughly right. Then they snap to the rows and columns they clearly belong to, nothing is left sitting on the stage, gates move onto the boundary, and the tables beside the paved path get wheelchair spots.
+9. **Clashes get explained.** If the model is infeasible, a second pass puts every hard rule behind an assumption and asks CP-SAT for the clashing subset.
 
 ## Run it yourself
 
@@ -74,9 +97,9 @@ npm run build
 aws amplifygen3 deploy --prebuilt dist --app baithak
 ```
 
-Without `VITE_API_URL` the frontend runs on bundled demo data, which is handy for offline demos.
+Without `VITE_API_URL` the frontend runs on bundled demo data, which is handy offline.
 
-Tests (engine: hard rules, warmth, repairs, clash explanations):
+Tests (hard rules, warmth, repairs, clash explanations, Night Watch decisions, heater planner, sketch cleanup, Hinglish needs):
 
 ```bash
 cd backend
@@ -87,20 +110,26 @@ uv venv && uv pip install ortools pytest boto3
 ## Repo map
 
 - `backend/src/baithak/venue.py`: micro-climate model (heat, draught, smoke, noise)
-- `backend/src/baithak/solver.py`: CP-SAT model, warm start, repair and conflict explanation
-- `backend/src/baithak/scoring.py`: scores any plan and writes the "why here" reasons
+- `backend/src/baithak/solver.py`, `greedy.py`, `weights.py`: CP-SAT model, warm start, repairs, clash explanation
+- `backend/src/baithak/weather.py`, `watch.py`, `nightwatch.py`: forecast, the "who would get hurt" check, scheduling and alerts
+- `backend/src/baithak/heaters.py`: heater planner
+- `backend/src/baithak/layout.py`: sketch to venue clean-up
 - `backend/src/baithak/nova.py`: Amazon Nova prompts with structured (tool) outputs
-- `backend/src/handlers/`: API, pipeline steps, solver and Strands agent Lambdas
+- `backend/src/baithak/escort.py`: escort queue
+- `backend/src/handlers/`: API, pipeline steps, solver, Night Watch and Strands agent Lambdas
 - `backend/template.yaml`: the whole backend in SAM
-- `frontend/`: React + Vite app (planner, find-my-seat, printable table cards)
+- `frontend/`: React + Vite app
+- `video/`: scripts that recorded and cut the demo video
 
 ## AI tools used
 
 - **Claude Code** (AI coding assistant) was used to write and debug much of the code, backend and frontend.
-- **Amazon Nova 2 Lite** (via Amazon Bedrock) runs inside the product for rule parsing, guest-list parsing, the host summary and the agent.
+- **Amazon Nova 2 Lite** (via Amazon Bedrock) runs inside the product: rules, inbox, sketches, guest lists, summaries and the agent.
 
 ## Known limits
 
-- The venue in the demo is fixed. There's no layout editor yet, though the model takes any list of tables and features as JSON.
-- A first full solve takes about 25 seconds end to end and isn't always proven optimal (the app shows the gap to the best possible plan). Repairs are proven optimal in a few seconds.
-- The micro-climate numbers are a model, not a measurement. They're good enough to rank tables, but I wouldn't quote them as a forecast.
+- A first full solve takes about 25 seconds end to end and isn't always proven optimal; the app shows when it stopped at the time limit. Repairs are proven optimal in a few seconds.
+- It scales, with a trade-off. In a test with 1,004 guests on 110 tables, every hard rule still held inside the 20-second limit (everyone seated, feuds apart, wheelchair and smoke-free seats), but soft wishes got less attention: a score of about 90, against 98 at 400 guests.
+- The micro-climate numbers are a model, not a measurement. They're good for ranking tables, not a forecast you'd quote.
+- Reading a sketch gets most tables within a couple of metres. Unusual layouts may need a second photo or a manual fix.
+- Email alerts go through Amazon SNS, so the host has to confirm the subscription email first. SMS isn't available on this AWS account.

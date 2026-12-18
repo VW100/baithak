@@ -155,6 +155,9 @@ def make_plan(ev: dict[str, Any], result: dict[str, Any], *, version: int, mode:
         "stats": result.get("stats", {}),
         "evaluation": scoring.evaluate(ev, result["assignment"]),
         "narrative": None,
+        # the weather this plan was made for, so an undo can bring it back too
+        "conditions": {"ambientC": ev["venue"].get("ambientC"), "wind": ev["venue"].get("wind"),
+                       "planned": (ev.get("weather") or {}).get("planned")},
     }
 
 
