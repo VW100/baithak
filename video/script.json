@@ -12,7 +12,7 @@
  {
   "id": "s3",
   "scene": "Seat everyone: Step Functions + three CP-SAT runs",
-  "text": "Seat everyone starts an AWS Step Functions pipeline. Three CP-SAT optimisers race in parallel on Lambda, and the best plan wins. Families stay together, feuds stay apart, and every elder and baby gets a warm table. Click on Dadi to see why she's sitting there."
+  "text": "Seat everyone starts an AWS Step Functions pipeline. Three CP-SAT optimisers race in parallel on Lambda, and the best plan wins. Compared with a typical hand-made chart, no elder or baby is left out of the warm, and no feud sits too close. Click on Dadi to see why she's sitting there."
  },
  {
   "id": "s4",
@@ -35,9 +35,14 @@
   "text": "Every lawn is different, so you can start from a photo of the tent house's sketch. Nova turns it into a venue you can seat right away."
  },
  {
-  "id": "s8",
-  "scene": "Find my seat + escort (phone)",
-  "text": "Guests scan a QR code at the gate to find their table, and can ask for a wheelchair escort. Volunteers see the queue on their phones."
+  "id": "s8a",
+  "scene": "Find my seat in Hindi (phone)",
+  "text": "At the gate, guests scan a QR code to find their table. For Dadi, it can even read it out in Hindi."
+ },
+ {
+  "id": "s8b",
+  "scene": "Escort request reaches a volunteer (two phones)",
+  "text": "And if someone needs a hand, a volunteer gets the request on their phone."
  },
  {
   "id": "s9",

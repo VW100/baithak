@@ -120,14 +120,25 @@ if (WHAT !== 'desktop') {
   await gctx.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.zoom = '2' }) })
   // the volunteer queue switches layout on viewport width, so record it at a true phone width
   const uctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, recordVideo: { dir: `${OUT}/volunteer`, size: { width: 390, height: 844 } } })
-  const g = await gctx.newPage(), u = await uctx.newPage()
+  const g = await gctx.newPage(); const G0 = Date.now(); const u = await uctx.newPage()
   await Promise.all([g.goto(`${URL}/#/e/${id}/seat`, { waitUntil: 'networkidle' }), u.goto(`${URL}/#/e/${id}/ushers`, { waitUntil: 'networkidle' })])
-  const T0 = Date.now()
+  const T0 = Date.now(), since = () => (Date.now() - T0) / 1000
+  log.phones = { pageToT0: (T0 - G0) / 1000 }
   await g.waitForTimeout(800)
-  await g.locator('input').first().tap(); await g.keyboard.type('Girdhari', { delay: 110 })
-  await g.waitForSelector('text=/Table\\s*\\d+/', { timeout: 15000 }); await g.waitForTimeout(1200)
+  await g.locator('input').first().tap(); await g.keyboard.type('Kamla Devi', { delay: 100 })
+  await g.waitForSelector('text=/Table\\s*\\d+/', { timeout: 15000 }); await g.waitForTimeout(800)
+  try { await g.getByRole('button', { name: /हिंदी/ }).first().tap() } catch (e) { log.errs.push('hindi ' + e) }
+  // the Hindi voice line itself: same request the button makes, saved for the soundtrack
+  const say = await post(`/events/${id}/say`, { guestId: 'G004', lang: 'hi' })
+  writeFileSync(`${OUT}/say_hi.mp3`, Buffer.from(say.audio, 'base64'))
+  while (since() < (dur.s8a || 7) + 0.6) await g.waitForTimeout(100)
+  try { await g.locator('.say-btn').scrollIntoViewIfNeeded(); await g.locator('.say-btn').tap() } catch (e) { log.errs.push('say ' + e) }
+  log.phones.say = since()
+  await g.waitForTimeout(5200)
+  try { await g.getByRole('button', { name: /English/ }).first().tap() } catch {}
+  await g.waitForTimeout(400)
   try { await g.getByText(/Need help getting there/).first().scrollIntoViewIfNeeded(); await g.waitForTimeout(400) } catch {}
-  try { await g.getByText(/arm to lean on/i).first().tap() } catch (e) { log.errs.push('arm ' + e) }
+  try { await g.getByText(/Wheelchair escort/i).first().tap() } catch (e) { log.errs.push('wheelchair ' + e) }
   await g.waitForTimeout(600)
   try { await g.getByRole('button', { name: /Ask a volunteer/ }).tap() } catch (e) { log.errs.push('ask ' + e) }
   try {
@@ -137,7 +148,7 @@ if (WHAT !== 'desktop') {
   } catch (e) { log.errs.push('onit ' + e) }
   try { await g.getByText(/on the way|coming to the gate/i).first().waitFor({ timeout: 15000 }) } catch (e) { log.errs.push('guest status ' + e) }
   await g.waitForTimeout(2500)
-  log.phones = { seconds: (Date.now() - T0) / 1000, eid: id }
+  Object.assign(log.phones, { seconds: since(), eid: id })
   await gctx.close(); await uctx.close()
 }
 await browser.close()

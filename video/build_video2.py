@@ -42,16 +42,17 @@ def duration(ffmpeg: str, path: Path) -> float:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    for a in ("--main", "--marks", "--guest", "--volunteer", "--console", "--audio", "--out"):
+    for a in ("--main", "--marks", "--guest", "--volunteer", "--console", "--audio", "--out", "--say"):
         ap.add_argument(a, required=True)
     ap.add_argument("--ffmpeg", default="ffmpeg")
     ap.add_argument("--console-page", default="9.5,12.5")
     ap.add_argument("--console-ddb", default="30,34")
-    ap.add_argument("--phone-skip", type=float, default=0.8)
     a = ap.parse_args()
 
-    marks = json.load(open(a.marks, encoding="utf-8"))["marks"]
-    clips = {sid: find_audio(Path(a.audio), sid) for sid in MAIN + ["s8", "s9"]}
+    log = json.load(open(a.marks, encoding="utf-8"))
+    marks, phones = log["marks"], log["phones"]
+    clips = {sid: find_audio(Path(a.audio), sid) for sid in MAIN + ["s8a", "s8b", "s9"]}
+    clips["say"] = Path(a.say)
     dur = {sid: duration(a.ffmpeg, p) for sid, p in clips.items()}
 
     # main scenes: [start, end] in the recording, with an optional 2x tail
@@ -59,7 +60,11 @@ def main() -> None:
     for sid in MAIN:
         st, en = marks[sid] - (0.2 if sid == "s1" else 0.0), marks[sid + "_end"]
         scenes.append({"id": sid, "start": st, "end": en, "talk": dur[sid]})
-    phone_len = max(dur["s8"] + 1.2, 9.0)
+    # phone scene clock starts when both phone pages have loaded (phones['pageToT0'] into the recordings)
+    skip = phones["pageToT0"]
+    say_at = phones["say"] + 0.3
+    s8b_at = say_at + dur["say"] + 0.4
+    phone_len = min(max(phones["seconds"], s8b_at + dur["s8b"] + 1.0), 24.0)
     cp0, cp1 = map(float, a.console_page.split(","))
     cd0, cd1 = map(float, a.console_ddb.split(","))
     arch_len, graph_len = 5.0, 4.0
@@ -87,7 +92,7 @@ def main() -> None:
               "-loop", "1", "-framerate", str(F), "-t", f"{phone_len:.3f}", "-i", str(ASSETS / "phones_overlay.png"),
               "-i", str(DOCS / "architecture.png"), "-i", str(ASSETS / "console_graph.png"),
               "-loop", "1", "-framerate", str(F), "-t", f"{end_len:.3f}", "-i", str(ASSETS / "endcard.png")]
-    order = MAIN + ["s8", "s9"]
+    order = MAIN + ["s8a", "say", "s8b", "s9"]
     for sid in order:
         inputs += ["-i", str(clips[sid])]
     AUD0 = 8
@@ -108,8 +113,8 @@ def main() -> None:
             parts.append(f"[p{k}]"); k += 1
     fl.append("".join(parts) + f"concat=n={len(parts)}:v=1:a=0,scale=1920:1080,setsar=1,format=yuv420p[v0]")
     # two phones: guest left, volunteer right (each 780x1688 -> 440x952)
-    fl += [f"[1:v]trim=start={a.phone_skip}:duration={phone_len:.3f},setpts=PTS-STARTPTS,fps={F},scale=440:952[g]",
-           f"[2:v]trim=start={a.phone_skip}:duration={phone_len:.3f},setpts=PTS-STARTPTS,fps={F},scale=440:952[u]",
+    fl += [f"[1:v]trim=start={skip:.3f}:duration={phone_len:.3f},setpts=PTS-STARTPTS,fps={F},scale=440:952[g]",
+           f"[2:v]trim=start={skip:.3f}:duration={phone_len:.3f},setpts=PTS-STARTPTS,fps={F},scale=440:952[u]",
            f"color=c=0x0b1020:s=1920x1080:d={phone_len:.3f}:r={F}[pbg]",
            "[pbg][g]overlay=880:64[pg]", "[pg][u]overlay=1400:64[pu]",
            "[pu][4:v]overlay=0:0:shortest=1,setsar=1,format=yuv420p[v1]",
@@ -125,7 +130,9 @@ def main() -> None:
     for s in scenes:
         starts[s["id"]] = t + (0.5 if s["id"] == "s1" else 0.25)
         t += s["out"]
-    starts["s8"] = t + 0.4
+    starts["s8a"] = t + 0.4
+    starts["say"] = t + say_at
+    starts["s8b"] = t + s8b_at
     starts["s9"] = t + phone_len + 0.3
     T = total()
     mix = []
