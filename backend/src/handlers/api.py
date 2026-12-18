@@ -330,7 +330,10 @@ def r_heaters_plan(event, eid):
     max_n = b.get("maxHeaters", heaters.MAX_HEATERS)
     if not isinstance(max_n, int) or not 1 <= max_n <= 20:
         raise HttpError(400, "maxHeaters must be 1..20")
-    return resp(200, heaters.plan(ev, float(price), max_n))
+    margin = b.get("marginC", heaters.DEFAULT_MARGIN_C)
+    if not isinstance(margin, (int, float)) or not 0 <= margin <= 6:
+        raise HttpError(400, "marginC must be 0..6")
+    return resp(200, heaters.plan(ev, float(price), max_n, float(margin)))
 
 
 def r_heaters_apply(event, eid):

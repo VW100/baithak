@@ -85,7 +85,7 @@ Sizes patio heaters for the coldest forecast hour of the event (`design`), addin
 
 | Method & path | Body | Returns |
 |---|---|---|
-| `POST /events/{id}/heaters/plan` | `{pricePerHeater?: number (₹/night, default 2000), maxHeaters?: 1..20}` | `{design:{hour, ambientC, source}, pricePerHeater, current: Option, options: Option[] (n = 0..max, nested: option n+1 = option n plus one heater, except the recommended one which is polished), recommended: n, saving: ₹, note: string, candidates:[{x,y}]}` where `Option = {n, positions:[{x,y}], cost, vulnerableCozy, vulnerableTotal, chillyGuests, cozyTables, seated}` |
+| `POST /events/{id}/heaters/plan` | `{pricePerHeater?: number (₹/night, default 2000), maxHeaters?: 1..20, marginC?: 0..6 (default 2: size for a bit colder than the forecast)}` | `{design:{hour, forecastC, marginC, ambientC (= forecastC − marginC), source}, pricePerHeater, current: Option, options: Option[] (n = 0..max, nested: option n+1 = option n plus one heater, except the recommended one which is polished), recommended: n, saving: ₹, note: string, candidates:[{x,y}]}` where `Option = {n, positions:[{x,y}], cost, vulnerableCozy, vulnerableTotal, chillyGuests, cozyTables, seated}` |
 | `POST /events/{id}/heaters/apply` | `{positions:[{x,y}]}` | same as GET event: venue now has exactly these patio heaters (angithis kept); version bumps, so re-seat |
 
 Examples: `frontend/public/mock/heaters_plan.json`, `event_after_heaters.json`.

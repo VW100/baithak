@@ -75,7 +75,8 @@ def greedy(c: M.Compiled) -> dict[str, str]:
         if cands:
             # friend groups rarely need the cozy tables; leave those for elders and babies
             vuln = sum(u.vulnerable for u in members)
-            best = max(cands, key=lambda t: (vuln > 0 or c.metrics[t]["band"] != "cozy",
+            best = max(cands, key=lambda t: (c.metrics[t]["band"] != "chilly",
+                                             vuln > 0 or c.metrics[t]["band"] != "cozy",
                                              sum(value(u, t) for u in members)))
             for u in members:
                 place(u, best)

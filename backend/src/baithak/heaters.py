@@ -24,14 +24,20 @@ HEATER = {"radius": 11, "strength": 0.75}
 MAX_HEATERS = 14
 
 
-def design_conditions(ev: dict) -> dict[str, Any]:
-    """Size for the coldest forecast hour inside the event window (fallback: the venue's own ambient)."""
+DEFAULT_MARGIN_C = 2.0   # forecasts days ahead move by a few degrees; size for a bit colder
+
+
+def design_conditions(ev: dict, margin: float = DEFAULT_MARGIN_C) -> dict[str, Any]:
+    """Size for the coldest forecast hour inside the event window, minus a safety margin
+    (fallback: the venue's own ambient)."""
     w = ev.get("weather") or {}
     hours = [h for h in w.get("hours", []) if w.get("startHour", 19) <= h["hour"] <= w.get("endHour", 23)]
     if hours:
         h = min(hours, key=lambda x: x["feelsC"])
-        return {"hour": h["hour"], "ambientC": h["feelsC"], "source": "forecast"}
-    return {"hour": None, "ambientC": ev["venue"].get("ambientC", 8), "source": "venue"}
+        return {"hour": h["hour"], "forecastC": h["feelsC"], "marginC": margin,
+                "ambientC": round(h["feelsC"] - margin, 1), "source": "forecast"}
+    amb = ev["venue"].get("ambientC", 8)
+    return {"hour": None, "forecastC": amb, "marginC": 0.0, "ambientC": amb, "source": "venue"}
 
 
 def _blocked(venue: dict, x: float, y: float) -> bool:
@@ -117,8 +123,9 @@ def estimate(ev: dict, venue: dict) -> dict[str, Any]:
             "seated": sum(len(c.umap[u].guests) for u in placed)}
 
 
-def plan(ev: dict, price: float = 2000.0, max_heaters: int = MAX_HEATERS) -> dict[str, Any]:
-    design = design_conditions(ev)
+def plan(ev: dict, price: float = 2000.0, max_heaters: int = MAX_HEATERS,
+         margin: float = DEFAULT_MARGIN_C) -> dict[str, Any]:
+    design = design_conditions(ev, margin)
     base = with_heaters(ev["venue"], [], design["ambientC"])
     current_pos = [(f["x"], f["y"]) for f in ev["venue"]["features"] if f["type"] == "heater"]
     c0 = M.compile_event({**ev, "venue": base})
@@ -156,7 +163,7 @@ def plan(ev: dict, price: float = 2000.0, max_heaters: int = MAX_HEATERS) -> dic
     others = "everyone" if rec["chillyGuests"] == 0 else f"all but {rec['chillyGuests']} guests"
     if rec["n"] < cur["n"]:
         note = (f"{rec['n']} heaters in the right spots keep all {rec['vulnerableCozy']} elders and babies cozy and "
-                f"{others} at 14°C or more {when} ({design['ambientC']}°C outside). "
+                f"{others} at 14°C or more {when}, even at {design['ambientC']}°C outside{_margin_note(design)}. "
                 f"That's {cur['n'] - rec['n']} fewer than today.")
     elif rec["n"] > cur["n"]:
         note = (f"At {design['ambientC']}°C {when}, your {cur['n']} heaters leave {cur['chillyGuests']} guests at chilly tables"
@@ -167,6 +174,10 @@ def plan(ev: dict, price: float = 2000.0, max_heaters: int = MAX_HEATERS) -> dic
     return {"design": design, "pricePerHeater": price, "current": cur, "options": options,
             "recommended": rec["n"], "saving": saving, "note": note,
             "candidates": [{"x": x, "y": y} for x, y in cands]}
+
+
+def _margin_note(design: dict) -> str:
+    return f" (forecast {design['forecastC']}°C minus a {design['marginC']:g}°C margin)" if design.get("marginC") else ""
 
 
 def _polish(ev: dict, base: dict, opt: dict, cands: list, demand: tuple, price: float) -> dict:
