@@ -81,10 +81,15 @@ def run(eid: str, hour: int | None, source: str, what_if: dict[str, Any] | None 
     if hour is None:
         hour = watch.night_hour() + 1   # look an hour ahead so people move before they feel it
     label = None
+    real_hours = hours
     if what_if:
         hours, label = drill(hours, hour, what_if)
         source = "what-if drill"
     res = watch.check(ev, hours, hour, plan["assignment"] if plan else None)
+    if label and res.get("event"):
+        # a drill changes what the plan assumes, never the stored forecast
+        res["event"]["weather"]["hours"] = real_hours
+        res["event"]["weather"]["fog"] = W.fog_warning(real_hours, res["event"]["weather"].get("endHour", 23))
     if label:
         res["drill"] = label
         for k in ("summary", "text"):
