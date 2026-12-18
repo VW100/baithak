@@ -154,6 +154,7 @@ GUESTS_SCHEMA = {
                 "needs": {"type": "array", "items": {"type": "string", "enum": [
                     "wheelchair", "walker", "hearing", "smoke_sensitive", "cold_sensitive"]}},
                 "relation": {"type": "string"},
+                "diet": {"type": "string", "enum": ["veg", "jain", "nonveg", ""]},
             }, "required": ["name", "age"]}},
         }, "required": ["label", "side", "members"]}},
         "notes": {"type": "string"},
@@ -180,7 +181,8 @@ def parse_guests(text: str) -> dict[str, Any]:
         for m in f.get("members", []):
             guests.append({"id": f"G{len(guests) + 1:03d}", "name": m.get("name", "Guest"), "household": hid,
                            "side": side, "age": m.get("age", "adult"), "needs": m.get("needs", []),
-                           "relation": m.get("relation", ""), "rsvp": "yes"})
+                           "relation": m.get("relation", ""), "rsvp": "yes",
+                           **({"diet": m["diet"]} if m.get("diet") in ("veg", "jain", "nonveg") else {})})
     return {"households": households, "guests": guests, "notes": out.get("notes", "")}
 
 

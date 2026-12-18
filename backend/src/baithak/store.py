@@ -106,3 +106,20 @@ def get_watch(eid: str) -> dict[str, Any]:
 def put_watch(eid: str, state: dict[str, Any]) -> None:
     state["log"] = state.get("log", [])[-30:]
     table().put_item(Item={"PK": _pk(eid), "SK": "WATCH", "doc": json.dumps(state, ensure_ascii=False)})
+
+
+# --- Escort / help requests on the night ----------------------------------------------------
+
+def put_help(eid: str, req: dict[str, Any]) -> None:
+    table().put_item(Item={"PK": _pk(eid), "SK": f"HELP#{req['id']}", "doc": json.dumps(req, ensure_ascii=False),
+                           "ttl": int(time.time()) + 14 * 86400})
+
+
+def list_help(eid: str) -> list[dict[str, Any]]:
+    r = table().query(KeyConditionExpression=Key("PK").eq(_pk(eid)) & Key("SK").begins_with("HELP#"))
+    return sorted((json.loads(i["doc"]) for i in r.get("Items", [])), key=lambda x: x["id"])
+
+
+def get_help(eid: str, rid: str) -> dict[str, Any] | None:
+    it = table().get_item(Key={"PK": _pk(eid), "SK": f"HELP#{rid}"}).get("Item")
+    return json.loads(it["doc"]) if it else None

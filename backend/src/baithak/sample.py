@@ -272,6 +272,7 @@ def sample_event() -> dict[str, Any]:
             if not any(g["household"] == hid for g in b.guests):
                 b.households = [h for h in b.households if h["id"] != hid]
 
+    add_diets(b.guests, b.households)
     rules = [
         {"id": "R1", "type": "apart", "a": pappu[:1], "b": tinku[:1], "minMeters": 18, "hard": True,
          "text": "Keep Pappu Chacha and Tinku Mama far apart",
@@ -352,3 +353,19 @@ def rsvp_scenarios(event: dict) -> list[dict[str, Any]]:
          "detail": "One seat frees up at Pappu Chacha's table.",
          "remove": {"match": "Bunty Sharma"}},
     ]
+
+
+def add_diets(guests: list[dict], households: list[dict]) -> None:
+    """Veg / Jain / non-veg, mostly by family (its own seed, so the guest list itself never changes)."""
+    r = random.Random(SEED + 1)
+    base = {}
+    for h in households:
+        x = r.random()
+        base[h["id"]] = "jain" if x < 0.08 else "veg" if x < 0.58 else "nonveg"
+    for g in guests:
+        d = base.get(g["household"], "veg")
+        if g["age"] == "elder" and d == "nonveg" and r.random() < 0.5:
+            d = "veg"
+        elif d != "jain" and r.random() < 0.08:
+            d = "nonveg" if d == "veg" else "veg"
+        g["diet"] = "baby" if g["age"] == "infant" else d

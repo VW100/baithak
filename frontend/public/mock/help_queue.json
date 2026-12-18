@@ -1,0 +1,339 @@
+{
+ "requests": [
+  {
+   "id": "1539322147",
+   "guestId": "G022",
+   "name": "Savitri Srivastava",
+   "relation": "Groom's Nani",
+   "needs": [
+    "smoke_sensitive"
+   ],
+   "kind": "elder",
+   "label": "Help for an elder",
+   "note": "",
+   "table": {
+    "id": "T36",
+    "label": "36",
+    "x": 6,
+    "y": 40
+   },
+   "status": "open",
+   "createdAt": "2026-12-18T15:39:32+05:30",
+   "updatedAt": null,
+   "by": null
+  },
+  {
+   "id": "153930186c",
+   "guestId": "G004",
+   "name": "Kamla Devi Sharma",
+   "relation": "Bride's Dadi",
+   "needs": [
+    "wheelchair"
+   ],
+   "kind": "wheelchair",
+   "label": "Wheelchair escort",
+   "note": "At the main gate with my grandson",
+   "table": {
+    "id": "T04",
+    "label": "4",
+    "x": 27,
+    "y": 10
+   },
+   "status": "on_the_way",
+   "createdAt": "2026-12-18T15:39:30+05:30",
+   "updatedAt": "2026-12-18T15:39:32+05:30",
+   "by": "Arjun"
+  }
+ ],
+ "expected": [
+  {
+   "guestId": "G004",
+   "name": "Kamla Devi Sharma",
+   "relation": "Bride's Dadi",
+   "needs": [
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T04",
+    "label": "4"
+   }
+  },
+  {
+   "guestId": "G005",
+   "name": "Girdhari Lal Sharma",
+   "relation": "Bride's Dadaji",
+   "needs": [
+    "hearing",
+    "walker"
+   ],
+   "table": {
+    "id": "T04",
+    "label": "4"
+   }
+  },
+  {
+   "guestId": "G336",
+   "name": "Suresh Tandon",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "hearing",
+    "walker"
+   ],
+   "table": {
+    "id": "T04",
+    "label": "4"
+   }
+  },
+  {
+   "guestId": "G337",
+   "name": "Krishna Tandon",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T04",
+    "label": "4"
+   }
+  },
+  {
+   "guestId": "G177",
+   "name": "Satish Bajpai",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "walker"
+   ],
+   "table": {
+    "id": "T05",
+    "label": "5"
+   }
+  },
+  {
+   "guestId": "G178",
+   "name": "Pushpa Bajpai",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "hearing",
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T05",
+    "label": "5"
+   }
+  },
+  {
+   "guestId": "G338",
+   "name": "Hari Narayan Bose",
+   "relation": "couple's relative (elder)",
+   "needs": [
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T05",
+    "label": "5"
+   }
+  },
+  {
+   "guestId": "G167",
+   "name": "Krishna Mathur",
+   "relation": "bride's relative (elder)",
+   "needs": [
+    "walker"
+   ],
+   "table": {
+    "id": "T12",
+    "label": "12"
+   }
+  },
+  {
+   "guestId": "G264",
+   "name": "Jagdish Menon",
+   "relation": "couple's relative (elder)",
+   "needs": [
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T12",
+    "label": "12"
+   }
+  },
+  {
+   "guestId": "G327",
+   "name": "Ramesh Chopra",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T12",
+    "label": "12"
+   }
+  },
+  {
+   "guestId": "G240",
+   "name": "Shanti Srivastava",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "walker"
+   ],
+   "table": {
+    "id": "T13",
+    "label": "13"
+   }
+  },
+  {
+   "guestId": "G389",
+   "name": "Kamla Mehta",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "hearing",
+    "walker"
+   ],
+   "table": {
+    "id": "T17",
+    "label": "17"
+   }
+  },
+  {
+   "guestId": "G173",
+   "name": "Prem Lata Bhargava",
+   "relation": "bride's relative (elder)",
+   "needs": [
+    "hearing",
+    "walker"
+   ],
+   "table": {
+    "id": "T19",
+    "label": "19"
+   }
+  },
+  {
+   "guestId": "G319",
+   "name": "Hari Narayan Tandon",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "walker"
+   ],
+   "table": {
+    "id": "T20",
+    "label": "20"
+   }
+  },
+  {
+   "guestId": "G309",
+   "name": "Satish Saxena",
+   "relation": "bride's relative (elder)",
+   "needs": [
+    "walker"
+   ],
+   "table": {
+    "id": "T24",
+    "label": "24"
+   }
+  },
+  {
+   "guestId": "G109",
+   "name": "Krishna Bajpai",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "walker"
+   ],
+   "table": {
+    "id": "T25",
+    "label": "25"
+   }
+  },
+  {
+   "guestId": "G364",
+   "name": "Saroj Chatterjee",
+   "relation": "couple's relative (elder)",
+   "needs": [
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T25",
+    "label": "25"
+   }
+  },
+  {
+   "guestId": "G399",
+   "name": "Prem Lata Nair",
+   "relation": "couple's relative (elder)",
+   "needs": [
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T25",
+    "label": "25"
+   }
+  },
+  {
+   "guestId": "G067",
+   "name": "Kailash Mehta",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T26",
+    "label": "26"
+   }
+  },
+  {
+   "guestId": "G344",
+   "name": "Madan Mohan Bhargava",
+   "relation": "bride's relative (elder)",
+   "needs": [
+    "hearing",
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T26",
+    "label": "26"
+   }
+  },
+  {
+   "guestId": "G288",
+   "name": "Krishan Lal Chopra",
+   "relation": "groom's relative (elder)",
+   "needs": [
+    "hearing",
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T32",
+    "label": "32"
+   }
+  },
+  {
+   "guestId": "G353",
+   "name": "Madan Mohan Bose",
+   "relation": "couple's relative (elder)",
+   "needs": [
+    "walker"
+   ],
+   "table": {
+    "id": "T32",
+    "label": "32"
+   }
+  },
+  {
+   "guestId": "G354",
+   "name": "Saroj Bose",
+   "relation": "couple's relative (elder)",
+   "needs": [
+    "hearing",
+    "wheelchair"
+   ],
+   "table": {
+    "id": "T32",
+    "label": "32"
+   }
+  }
+ ],
+ "counts": {
+  "open": 1,
+  "on_the_way": 1,
+  "done": 0
+ }
+}

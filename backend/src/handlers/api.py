@@ -12,7 +12,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
-from baithak import changes, heaters, layout, nightwatch, nova, scoring, service, store
+from baithak import changes, escort, heaters, layout, nightwatch, nova, scoring, service, store
 
 sfn = boto3.client("stepfunctions")
 SM_ARN = os.environ.get("STATE_MACHINE_ARN", "")
@@ -76,6 +76,9 @@ ROUTES: list[tuple[str, re.Pattern, str]] = [
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/heaters/apply$"), "heaters_apply"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/inbox$"), "inbox"),
     ("POST", re.compile(r"^/ai/venue$"), "ai_venue"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/help$"), "help_request"),
+    ("GET", re.compile(r"^/events/(ev_[0-9a-f]{8})/help$"), "help_queue"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/help/([0-9a-f]{10})$"), "help_update"),
     ("GET", re.compile(r"^/health$"), "health"),
 ]
 
@@ -396,3 +399,30 @@ def r_ai_venue(event):
                       "stats": {"tables": len(venue["tables"]), "seats": seats, "features": kinds,
                                 "accessibleTables": sum(1 for t in venue["tables"] if t["accessible"])},
                       "notes": raw.get("notes", "")})
+
+
+# --- Escort help on the night --------------------------------------------------------------
+
+def r_help_request(event, eid):
+    b = _body(event)
+    ev, latest = _load(eid)
+    try:
+        req = escort.request(ev, store.get_plan(eid, latest), str(b.get("guestId", "")), str(b.get("kind", "other")),
+                             str(b.get("note", "")))
+    except ValueError as e:
+        raise HttpError(400, str(e))
+    return resp(201, req)
+
+
+def r_help_queue(event, eid):
+    ev, latest = _load(eid)
+    return resp(200, escort.queue(ev, store.get_plan(eid, latest)))
+
+
+def r_help_update(event, eid, rid):
+    b = _body(event)
+    _load(eid)
+    try:
+        return resp(200, escort.update(eid, rid, str(b.get("status", "")), str(b.get("by", ""))))
+    except ValueError as e:
+        raise HttpError(400, str(e))

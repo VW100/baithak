@@ -107,3 +107,13 @@ Examples: `frontend/public/mock/inbox.json`, `event_after_inbox.json`; demo scre
 | `POST /events` | `{fromPhoto:true, venue, name?, place?: "Ludhiana", date?: "2026-12-26", guests?, households?, rules?}` | `201 {id}`. Without guests the demo families come along (their VIP pins move to this venue's front tables). `place` is geocoded so Night Watch gets that town's forecast. |
 
 Examples: `frontend/public/mock/venue_from_photo.json`; demo sketch `video/assets/layout_sketch.jpg`.
+
+## Escort help on the night (guests ask, volunteers see a queue)
+
+| Method & path | Body | Returns |
+|---|---|---|
+| `POST /events/{id}/help` | `{guestId, kind:'wheelchair'\|'walker'\|'elder'\|'other', note?}` | `201 HelpRequest` (`{id, guestId, name, relation, needs, kind, label, note, table:{id,label,x,y}\|null, status:'open', createdAt, updatedAt, by}`); a guest with an open request gets the same one back. Also emails the host via SNS if Night Watch alerts are on. |
+| `GET /events/{id}/help` | | `{requests: HelpRequest[] (open first, oldest first), expected:[{guestId, name, relation, needs, table}] (wheelchair/walker guests, by table), counts:{open, on_the_way, done}}` |
+| `POST /events/{id}/help/{requestId}` | `{status:'on_the_way'\|'done'\|'open', by?: volunteer name}` | `HelpRequest` |
+
+Guests now also carry `diet: 'veg'\|'jain'\|'nonveg'\|'baby'` (demo data; parsed from guest lists when mentioned). Example: `frontend/public/mock/help_queue.json`.
