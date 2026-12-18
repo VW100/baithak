@@ -25,3 +25,5 @@ WORKPLAN.md
 video/node_modules/
 video/.venv/
 video/rec/
+qa/
+video/qa_*
