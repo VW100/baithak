@@ -16,6 +16,7 @@ from strands import Agent, tool
 from strands.models import BedrockModel
 
 from baithak import changes, nova, store
+from baithak.nova import plain_text
 
 SM_ARN = os.environ.get("STATE_MACHINE_ARN", "")
 MODEL_ID = os.environ.get("NOVA_MODEL_ID", "global.amazon.nova-2-lite-v1:0")
@@ -233,7 +234,7 @@ def handler(event: dict, context: Any) -> dict:
                              add_seating_rule, reseat_guests])
         result = agent(msg)
         reply = str(result).strip()
-        reply = re.sub(r"<thinking>.*?</thinking>", "", reply, flags=re.S).strip()
+        reply = plain_text(re.sub(r"<thinking>.*?</thinking>", "", reply, flags=re.S))
         return _resp(200, {"reply": reply, "actions": CTX["actions"], "jobId": CTX.get("jobId")})
     except Exception as e:  # noqa: BLE001
         print("agent error", repr(e))

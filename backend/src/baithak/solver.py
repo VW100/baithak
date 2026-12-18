@@ -26,10 +26,11 @@ from . import model as M
 W_HEARING = 4
 W_KIDS_FIRE = 3
 W_NEAR = 2
-W_TOGETHER = 1200
+W_TOGETHER = 3000
 W_SOFT_APART = 2500
 W_SIDE = 60
 W_STAY = 1000
+W_COZY = 350   # per elder/infant at a cozy (>=17C) table: matches what the host sees
 W_CHILL = 2500  # per elder/infant at a chilly (<14C) table: worth moving a family of 2-3 adults
 
 
@@ -124,6 +125,8 @@ def _build(c: M.Compiled, baseline: dict[str, str] | None, diagnose: bool, warm_
                     coef += u.cold_weight * round(100 * met["warmth"])
                     if met["band"] == "chilly":
                         coef -= W_CHILL * u.vulnerable
+                    elif met["band"] == "cozy":
+                        coef += W_COZY * u.vulnerable
                 if pol.get("quietForHearing", True) and u.hearing:
                     coef -= W_HEARING * u.hearing * round(100 * met["noise"])
                 if pol.get("kidsAwayFromFire", True) and u.kids:
@@ -205,6 +208,11 @@ def greedy(c: M.Compiled) -> dict[str, str]:
         elif r["type"] == "together":
             for uid in M.units_for(c, r.get("who", [])):
                 group_of.setdefault(uid, r["id"])
+    near: dict[str, list[tuple[str, int]]] = {}
+    for r in c.rules:
+        if r["type"] in ("near", "far"):
+            for uid in M.units_for(c, r.get("who", [])):
+                near.setdefault(uid, []).append((r["feature"], 1 if r["type"] == "near" else -1))
     placed: dict[str, str] = {}
     group_tables: dict[str, set[str]] = {}
 
@@ -214,23 +222,56 @@ def greedy(c: M.Compiled) -> dict[str, str]:
             - W_KIDS_FIRE * u.kids * 100 * c.fire[t]
         if met["band"] == "chilly":
             v -= W_CHILL * u.vulnerable
+        elif met["band"] == "cozy":
+            v += W_COZY * u.vulnerable
+        for feat, sign in near.get(u.id, []):
+            v += sign * W_NEAR * u.size * 100 * M.feature_proximity(c, t, feat)
         g = group_of.get(u.id)
         if g and t in group_tables.get(g, set()):
             v += 5000
         return v
 
+    def fits(u: M.Unit, t: str, extra: dict[str, str]) -> bool:
+        if t not in u.allowed:
+            return False
+        return not any(c.dist[(t, (placed.get(o) or extra.get(o)))] < mm
+                       for o, mm in apart.get(u.id, []) if o in placed or o in extra)
+
+    def place(u: M.Unit, t: str) -> None:
+        placed[u.id] = t
+        free[t] -= u.size
+        wslots[t] -= u.wheelchairs
+        if u.id in group_of:
+            group_tables.setdefault(group_of[u.id], set()).add(t)
+
+    # Friend groups that fit on one table go down as a block first, so the hint
+    # already has them together (moving them one at a time is hard for the search).
+    blocks: dict[str, list[M.Unit]] = {}
+    for uid, g in group_of.items():
+        blocks.setdefault(g, []).append(c.umap[uid])
+    for g, members in sorted(blocks.items(), key=lambda kv: -sum(u.size for u in kv[1])):
+        size = sum(u.size for u in members)
+        wc = sum(u.wheelchairs for u in members)
+        if any(u.id in placed for u in members) or size > max(t["seats"] for t in c.tables):
+            continue
+        cands = [t["id"] for t in c.tables if free[t["id"]] >= size and wslots[t["id"]] >= wc
+                 and all(fits(u, t["id"], {}) for u in members)]
+        if cands:
+            # friend groups rarely need the cozy tables; leave those for elders and babies
+            vuln = sum(u.vulnerable for u in members)
+            best = max(cands, key=lambda t: (vuln > 0 or c.metrics[t]["band"] != "cozy",
+                                             sum(value(u, t) for u in members)))
+            for u in members:
+                place(u, best)
+
     order = sorted(c.units, key=lambda u: (len(u.allowed), -(100 * u.vulnerable + u.cold_weight), -u.size))
     for u in order:
+        if u.id in placed:
+            continue
         for t in sorted(u.allowed, key=lambda t: -value(u, t)):
-            if free[t] < u.size or wslots[t] < u.wheelchairs:
+            if free[t] < u.size or wslots[t] < u.wheelchairs or not fits(u, t, {}):
                 continue
-            if any(o in placed and c.dist[(t, placed[o])] < mm for o, mm in apart.get(u.id, [])):
-                continue
-            placed[u.id] = t
-            free[t] -= u.size
-            wslots[t] -= u.wheelchairs
-            if u.id in group_of:
-                group_tables.setdefault(group_of[u.id], set()).add(t)
+            place(u, t)
             break
     return placed
 

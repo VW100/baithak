@@ -24,7 +24,8 @@ export default function ScorePanel({ plan }: { plan: Plan }) {
   ].filter(Boolean).join(' · ')
   const quality = plan.status === 'OPTIMAL' ? 'proven optimal'
     : plan.status === 'MANUAL' ? 'edited by hand'
-      : `within ${plan.gapPct.toFixed(1)}% of the proven best`
+      : plan.gapPct <= 5 ? `within ${plan.gapPct.toFixed(1)}% of the proven best`
+        : 'stopped at the time limit (not proven optimal)'
   return (
     <div className="score">
       <div className="score-top">

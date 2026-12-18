@@ -185,7 +185,7 @@ def parse_guests(text: str) -> dict[str, Any]:
 
 # --- plan -> host summary -----------------------------------------------------------
 
-SUMMARY_SYSTEM = """You are Baithak, a calm, warm wedding-seating assistant. Write a host summary of a seating plan in 3 short sentences (max 75 words), Indian-English, lightly affectionate, no emojis, no bullet points.
+SUMMARY_SYSTEM = """You are Baithak, a calm, warm wedding-seating assistant. Write a host summary of a seating plan in 3 short sentences (max 75 words), Indian-English, lightly affectionate. Plain prose only: no title, no markdown, no emojis, no bullet points.
 Lead with the outcome, then the one or two most human details (who is warm, which feud is kept apart and how far), then any compromise honestly. If a late change was handled, say what moved. Use only facts given.
 Comfort words: feels-like below 14C is chilly, 14-17C is fine, 17C and above is cozy. Never call a chilly table cozy.
 Be exact with numbers: never say "all" or "every" unless the count equals the total; otherwise give the count (for example "57 of 76 elders and infants are at cozy tables, the rest at fine ones"). Do not invent table numbers."""
@@ -198,4 +198,13 @@ def host_summary(facts: dict[str, Any]) -> str:
         messages=[{"role": "user", "content": [{"text": json.dumps(facts, ensure_ascii=False)}]}],
         inferenceConfig={"maxTokens": 300, "temperature": 0.4},
     )
-    return "".join(b.get("text", "") for b in r["output"]["message"]["content"]).strip()
+    text = "".join(b.get("text", "") for b in r["output"]["message"]["content"]).strip()
+    return plain_text(text)
+
+
+def plain_text(text: str) -> str:
+    """Nova sometimes answers in markdown; the UI shows plain prose."""
+    lines = [ln for ln in text.splitlines() if not re.match(r"^\s*#{1,6}\s", ln)]
+    text = " ".join(ln.strip() for ln in lines if ln.strip())
+    text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), text)
+    return re.sub(r"^\s*[-*]\s+", "", text).strip()
