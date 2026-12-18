@@ -30,12 +30,13 @@ There are good tools for sending invites on WhatsApp, and drag-and-drop seating 
 **When things change**
 - **RSVP inbox.** Paste the family group's messages or drop a screenshot. "Dinesh ji ki mummy bhi aayengi, chalne mein dikkat hai" becomes "+1 with Rekha Bua's family (walker)"; "Pinky ko khaansi hai, dhuen se door rakhna" becomes "Pinky: smoke-sensitive". You approve, and only the people affected move.
 - **Repairs, not redos.** The solver gets a big reward for every guest it leaves alone. Adding the Gupta family (+6, with 88-year-old Bauji in a wheelchair and a 6-month-old) moves one or two small families, and the result is proven optimal.
+- **Shows what it changed.** Every plan is scored next to the usual paper chart (families in list order, front tables first). On the demo that chart leaves 7 elders and babies without a cozy seat, 4 feuds too close and 8 wheelchair users off the paved aisle; Baithak's plan has none of those.
 - **Explains itself.** Click any table to see why each family is there. If two rules can't both be true, it names exactly which ones clash.
 - **Ask Baithak.** A chat agent for the host: "Where is Dadi?", "Do we have enough heaters? Tent wala charges 2500", "Anyone waiting at the gate?", "Bunty can't come".
 
 **On the night**
 - **Night Watch.** Every hour from 5 pm to 2 am, Baithak looks an hour ahead in the forecast. If it will turn colder or the smoke will drift onto someone, it re-seats only the guests who'd be affected and emails the host. You can also rehearse: "what if it's 3°C colder than forecast at 11?" On the demo, that drill catches that the groom's Nani and her 4-month-old grandson would lose their cozy table, and moves just them. It also warns about fog for the drive home.
-- **Find my seat.** One QR code at the gate. Guests type their name and see their table, who they're sitting with, and the way from the entrance, in English or Hindi. They can share it on WhatsApp.
+- **Find my seat.** One QR code at the gate. Guests type their name and see their table, who they're sitting with, and the way from the entrance, in English or Hindi. A 🔊 button has Amazon Polly read it out loud in Hindi for elders who can't read small text, and they can share it on WhatsApp.
 - **Send everyone their table.** One page lists every family with a ready WhatsApp message ("Namaste Sharma ji! Your family's table is 12…"), so the host can send seats before the night.
 - **Escort help.** From that same page, a guest (or Dadi's grandson) can ask for a wheelchair escort. Volunteers at the gate get a live queue with the table and the path.
 - **Caterer sheet and chai rounds.** Veg, Jain and non-veg counts per table, and hot drinks sent to the coldest tables first.
@@ -63,6 +64,7 @@ There's also a built-in **✦ Tour** in the planner's top bar that points at eac
 | Optimiser | **AWS Lambda** (3 GB, ×3 in parallel) | Google OR-Tools CP-SAT, packaged as Linux wheels without Docker |
 | Night Watch | **Amazon EventBridge Scheduler** + **AWS Lambda** + **Amazon SNS** | Hourly checks on the wedding night, minimal re-seat, email to the host |
 | Storage | **Amazon DynamoDB** | Events, every plan version, the watch log, escort requests |
+| Voice | **Amazon Polly** (Kajal, Indian voice) | Reads a guest's table out loud in Hindi or English |
 | Language and vision | **Amazon Bedrock (Amazon Nova 2 Lite)** | Plain-word rules, WhatsApp texts and screenshots, layout sketches, guest lists, host summaries |
 | Agent | **Strands Agents** on Lambda | "Ask Baithak", with 11 tools |
 | Infra as code | **AWS SAM** | One `template.yaml` for the whole backend |

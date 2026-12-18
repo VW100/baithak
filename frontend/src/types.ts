@@ -238,6 +238,7 @@ export interface Plan {
   stats: { families: number; tables: number; variables: number; constraints: number }
   evaluation: Evaluation
   narrative: string | null
+  vsHandMade?: { label: string; score: number; rows: { key: string; label: string; handMade: number; baithak: number }[] }
   portfolio?: { seed: number; strategy: string; status: string; objective: number | null }[]
 }
 

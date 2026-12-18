@@ -94,6 +94,7 @@ function SeatCard({ m, data, eventId, t }: { m: SeatMatch; data: SeatLookup; eve
           <div className="mates-list">{m.tablemates.map((n) => <span key={n} className="pill">{n}</span>)}</div>
         </div>
       )}
+      <SayButton eventId={eventId} guestId={m.guestId} name={m.name} table={m.table.label} />
       <a className="wa-share" href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer">
         <svg viewBox="0 0 24 24" width={18} height={18} aria-hidden="true">
           <path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.3-.4.8-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 12 12 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.2-.2-.4-.3z" />
@@ -185,5 +186,33 @@ function HelpBox({ eventId, guestId, t }: { eventId: string; guestId: string; t:
       )}
       {err && <div className="alert alert-bad small">{err}</div>}
     </div>
+  )
+}
+
+
+/** "Sunaiye": the phone says the table out loud (Amazon Polly, Hindi or English) for elders who can't read small text. */
+function SayButton({ eventId, guestId, name, table }: { eventId: string; guestId: string; name: string; table: string }) {
+  const [busy, setBusy] = useState(false)
+  const hindi = () => !!document.querySelector('.seat-page.lang-hi')
+  async function speak() {
+    setBusy(true)
+    const lang = hindi() ? 'hi' : 'en'
+    try {
+      const r = await api.say(eventId, guestId, lang)
+      if (r) {
+        await new Audio(`data:audio/mpeg;base64,${r.audio}`).play()
+      } else if ('speechSynthesis' in window) {
+        const first = name.split(' ')[0]
+        const u = new SpeechSynthesisUtterance(lang === 'hi' ? `${first} जी, आपकी टेबल नंबर ${table} है।` : `${first} ji, your table is number ${table}.`)
+        u.lang = lang === 'hi' ? 'hi-IN' : 'en-IN'
+        window.speechSynthesis.speak(u)
+      }
+    } catch { /* audio is a nice-to-have; the table is already on screen */ }
+    setBusy(false)
+  }
+  return (
+    <button className="say-btn" onClick={speak} disabled={busy} aria-label="Read my table out loud">
+      <span aria-hidden="true">🔊</span> {busy ? '…' : (hindi() ? 'सुनाइए' : 'Read it out to me')}
+    </button>
   )
 }

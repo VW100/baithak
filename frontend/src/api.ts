@@ -1079,6 +1079,12 @@ export const api = {
     return http('PUT', `/events/${encodeURIComponent(id)}/plan`, { assignment })
   },
 
+  /** Amazon Polly reads the guest's table aloud. Mock mode returns null (the page falls back to the browser voice). */
+  async say(id: string, guestId: string, lang: 'hi' | 'en'): Promise<{ text: string; audio: string } | null> {
+    if (MOCK) return null
+    return http('POST', `/events/${encodeURIComponent(id)}/say`, { guestId, lang })
+  },
+
   async seat(id: string, q: string): Promise<SeatLookup> {
     if (MOCK) {
       const v = await mockState()

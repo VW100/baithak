@@ -126,3 +126,11 @@ Guests now also carry `diet: 'veg'\|'jain'\|'nonveg'\|'baby'` (demo data; parsed
 | `POST /events/{id}/plans/{version}/restore` | | same as GET event: a NEW plan version copying that plan's seats, re-scored against the current guest list (guests added since then show as unseated: re-seat with minimal moves to place them). Plans store `conditions:{ambientC, wind, planned}`; restoring also puts those back on the venue (so undoing a Night Watch drill reverts the weather too). |
 
 Example: `frontend/public/mock/plans.json`.
+
+## Read it out (Amazon Polly) and the hand-made baseline
+
+| Method & path | Body | Returns |
+|---|---|---|
+| `POST /events/{id}/say` | `{guestId, lang:'hi'\|'en'}` | `{text, voice, audio: base64 mp3}`: Amazon Polly (Kajal, Indian voice) reads "Kamla जी, नमस्ते! आपकी टेबल नंबर 4 है। वहाँ हीटर के पास, गरम जगह है।" for elders who can't read small text |
+
+Every plan now carries `vsHandMade: {label, score, rows:[{key, label, handMade, baithak}]}`: the same wedding seated the usual paper way (families in list order, front tables first) scored side by side with Baithak's plan. Only rows that differ are listed.

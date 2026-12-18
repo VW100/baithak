@@ -74,6 +74,18 @@ export default function ScorePanel({ plan }: { plan: Plan }) {
           )
         })}
       </div>
+      {plan.vsHandMade && plan.vsHandMade.rows.length > 0 && (
+        <div className="vs-hand" aria-label="Compared with a hand-made chart">
+          <div className="eyebrow">Versus a hand-made chart</div>
+          <div className="vs-head"><span /><span>by hand</span><span>Baithak</span></div>
+          {plan.vsHandMade.rows.slice(0, 4).map((r) => (
+            <div key={r.key} className="vs-row">
+              <span>{r.label}</span><b className="vs-bad">{r.handMade}</b><b className="vs-good">{r.baithak}</b>
+            </div>
+          ))}
+          <div className="vs-foot">{plan.vsHandMade.label} · score {plan.vsHandMade.score} vs {plan.evaluation.score}</div>
+        </div>
+      )}
       {plan.narrative && (
         <blockquote className="narrative">
           <div className="eyebrow">Host summary · written by Amazon Nova</div>

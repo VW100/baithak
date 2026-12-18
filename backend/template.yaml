@@ -82,6 +82,9 @@ Resources:
             - Effect: Allow
               Action: [sns:Subscribe, sns:Publish]
               Resource: !Ref AlertsTopic
+            - Effect: Allow
+              Action: [polly:SynthesizeSpeech]
+              Resource: "*"
       Events:
         Proxy:
           Type: HttpApi

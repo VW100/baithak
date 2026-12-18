@@ -6,7 +6,7 @@ import secrets
 from typing import Any
 
 from . import model as M
-from . import sample, scoring, watch, weather
+from . import baseline, sample, scoring, watch, weather
 from . import venue as V
 
 
@@ -139,6 +139,7 @@ def derived(ev: dict[str, Any]) -> dict[str, Any]:
 def make_plan(ev: dict[str, Any], result: dict[str, Any], *, version: int, mode: str,
               change_summary: str | None) -> dict[str, Any]:
     c = M.compile_event(ev)
+    evaluation = scoring.evaluate(ev, result["assignment"])
     return {
         "version": version,
         "createdAt": now_iso(),
@@ -153,7 +154,8 @@ def make_plan(ev: dict[str, Any], result: dict[str, Any], *, version: int, mode:
         "gapPct": result.get("gapPct", 0.0),
         "solveMs": result.get("solveMs", 0),
         "stats": result.get("stats", {}),
-        "evaluation": scoring.evaluate(ev, result["assignment"]),
+        "evaluation": evaluation,
+        "vsHandMade": baseline.compare(ev, evaluation, result["assignment"]),
         "narrative": None,
         # the weather this plan was made for, so an undo can bring it back too
         "conditions": {"ambientC": ev["venue"].get("ambientC"), "wind": ev["venue"].get("wind"),

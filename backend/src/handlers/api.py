@@ -81,6 +81,7 @@ ROUTES: list[tuple[str, re.Pattern, str]] = [
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/help/([0-9a-f]{10})$"), "help_update"),
     ("GET", re.compile(r"^/events/(ev_[0-9a-f]{8})/plans$"), "plans"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/plans/(\d{1,5})/restore$"), "plan_restore"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/say$"), "say"),
     ("GET", re.compile(r"^/health$"), "health"),
 ]
 
@@ -474,3 +475,41 @@ def r_plan_restore(event, eid, version):
     store.put_plan(eid, plan)
     store.set_latest_plan(eid, v)
     return resp(200, _view(eid))
+
+
+# --- "Sunaiye": read a guest's table aloud (Amazon Polly, Hindi or English) ------------------
+
+polly = boto3.client("polly")
+SAY_BAND = {
+    "hi": {"cozy": "वहाँ हीटर के पास, गरम जगह है।", "okay": "वहाँ ठीक-ठाक गरमाहट है, शॉल साथ रखिए।",
+           "chilly": "वहाँ थोड़ी ठंड है, शॉल ओढ़ कर बैठिए।"},
+    "en": {"cozy": "It's a warm spot, close to a heater.", "okay": "It's comfortable there; keep a shawl handy.",
+           "chilly": "It's a little cold there, so keep your shawl on."},
+}
+
+
+def r_say(event, eid):
+    b = _body(event)
+    lang = "hi" if b.get("lang", "hi") == "hi" else "en"
+    ev, latest = _load(eid)
+    plan = store.get_plan(eid, latest)
+    g = next((x for x in ev["guests"] if x["id"] == b.get("guestId") and x.get("rsvp", "yes") == "yes"), None)
+    if not g or not plan or g["id"] not in plan["assignment"]:
+        raise HttpError(404, "Guest or seat not found")
+    tid = plan["assignment"][g["id"]]
+    label = next(t["label"] for t in ev["venue"]["tables"] if t["id"] == tid)
+    band = plan["evaluation"]["tables"][tid]["band"]
+    first = re.sub(r"^(Baby|Bauji)\s+", "", g["name"]).split(" ")[0].strip("'")
+    if lang == "hi":
+        text = f"{first} जी, नमस्ते! आपकी टेबल नंबर {label} है। {SAY_BAND['hi'][band]}"
+    else:
+        text = f"Namaste {first} ji! Your table is number {label}. {SAY_BAND['en'][band]}"
+    for engine in ("generative", "neural"):
+        try:
+            r = polly.synthesize_speech(Engine=engine, VoiceId="Kajal", LanguageCode="hi-IN" if lang == "hi" else "en-IN",
+                                        OutputFormat="mp3", SampleRate="24000", Text=text)
+            audio = r["AudioStream"].read()
+            return resp(200, {"text": text, "voice": f"Kajal ({engine})", "audio": base64.b64encode(audio).decode()})
+        except ClientError as e:
+            last = e
+    raise HttpError(502, f"Couldn't make the audio ({last.response['Error']['Code']})")
