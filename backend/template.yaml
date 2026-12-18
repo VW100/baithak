@@ -53,6 +53,7 @@ Resources:
       CodeUri: .build/core/
       Handler: handlers.api.handler
       Description: Baithak HTTP API
+      MemorySize: 1769
       Environment:
         Variables:
           STATE_MACHINE_ARN: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline

@@ -78,3 +78,14 @@ Event docs now carry `weather: {date, startHour, endHour, planHour, planned, hou
 | `POST /events/{id}/watch/check` | `{hour?}` | `{changed, hour, reasons:[{kind,text}], impact:[{kind:'cold'\|'smoke', table, guests:[names], text}], conditions, planned, fog, summary?\|text?, jobId:string\|null, log}`. With `changed`, a minimal-move re-seat has started: poll `/jobs/{jobId}` like any solve. |
 
 Examples: `frontend/public/mock/weather.json`, `watch_check_22.json` (holds), `watch_check_23.json` (re-seats), `event_after_night_watch.json`.
+
+## Heater planner
+
+Sizes patio heaters for the coldest forecast hour of the event (`design`), adding them one at a time where they create the most useful warm seats; each option is checked by seating everyone (greedy) and counting elders/babies at cozy tables and guests at chilly ones. Heaters never go in the wheelchair aisle, on the stage or within 4 m of an angithi.
+
+| Method & path | Body | Returns |
+|---|---|---|
+| `POST /events/{id}/heaters/plan` | `{pricePerHeater?: number (₹/night, default 2000), maxHeaters?: 1..20}` | `{design:{hour, ambientC, source}, pricePerHeater, current: Option, options: Option[] (n = 0..max, nested: option n+1 = option n plus one heater, except the recommended one which is polished), recommended: n, saving: ₹, note: string, candidates:[{x,y}]}` where `Option = {n, positions:[{x,y}], cost, vulnerableCozy, vulnerableTotal, chillyGuests, cozyTables, seated}` |
+| `POST /events/{id}/heaters/apply` | `{positions:[{x,y}]}` | same as GET event: venue now has exactly these patio heaters (angithis kept); version bumps, so re-seat |
+
+Examples: `frontend/public/mock/heaters_plan.json`, `event_after_heaters.json`.

@@ -9,6 +9,7 @@ Usage: python build.py [core|solver|agent ...]
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,20 @@ def build(name: str) -> None:
         sys.exit(f"{name} is over Lambda's 250 MB unzipped limit")
 
 
+def check_core_imports() -> None:
+    """The light Lambdas don't ship OR-Tools: make sure none of their handlers pulls it in."""
+    code = ("import sys; sys.modules['ortools'] = None; sys.path.insert(0, sys.argv[1]); "
+            "import handlers.api, handlers.pipeline, handlers.watchjob")
+    env = {**os.environ, "AWS_DEFAULT_REGION": os.environ.get("AWS_DEFAULT_REGION", "ap-southeast-2")}
+    r = subprocess.run([sys.executable, "-c", code, str(OUT / "core")], capture_output=True, text=True, env=env)
+    if r.returncode:
+        sys.exit("core bundle can't import its handlers without OR-Tools:\n" + r.stderr[-800:])
+    print("core handlers import cleanly without OR-Tools")
+
+
 if __name__ == "__main__":
-    for n in sys.argv[1:] or list(DEPS):
+    names = sys.argv[1:] or list(DEPS)
+    for n in names:
         build(n)
+    if "core" in names:
+        check_core_imports()

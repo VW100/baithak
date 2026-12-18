@@ -12,7 +12,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
-from baithak import changes, nightwatch, nova, scoring, service, store
+from baithak import changes, heaters, nightwatch, nova, scoring, service, store
 
 sfn = boto3.client("stepfunctions")
 SM_ARN = os.environ.get("STATE_MACHINE_ARN", "")
@@ -72,6 +72,8 @@ ROUTES: list[tuple[str, re.Pattern, str]] = [
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/weather/plan$"), "weather_plan"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/watch$"), "watch"),
     ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/watch/check$"), "watch_check"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/heaters/plan$"), "heaters_plan"),
+    ("POST", re.compile(r"^/events/(ev_[0-9a-f]{8})/heaters/apply$"), "heaters_apply"),
     ("GET", re.compile(r"^/health$"), "health"),
 ]
 
@@ -297,3 +299,32 @@ def r_watch_check(event, eid):
     except ValueError as e:
         raise HttpError(400, str(e))
     return resp(200, res)
+
+
+# --- Heater planner --------------------------------------------------------------------------
+
+def r_heaters_plan(event, eid):
+    b = _body(event)
+    ev, _ = _load(eid)
+    price = b.get("pricePerHeater", 2000)
+    if not isinstance(price, (int, float)) or not 0 <= price <= 100000:
+        raise HttpError(400, "pricePerHeater must be a number of rupees")
+    max_n = b.get("maxHeaters", heaters.MAX_HEATERS)
+    if not isinstance(max_n, int) or not 1 <= max_n <= 20:
+        raise HttpError(400, "maxHeaters must be 1..20")
+    return resp(200, heaters.plan(ev, float(price), max_n))
+
+
+def r_heaters_apply(event, eid):
+    b = _body(event)
+    ev, _ = _load(eid)
+    pos = b.get("positions")
+    if not isinstance(pos, list) or not all(isinstance(p, dict) and "x" in p and "y" in p for p in pos):
+        raise HttpError(400, "positions must be a list of {x, y}")
+    try:
+        ev2 = heaters.apply(ev, pos)
+    except ValueError as e:
+        raise HttpError(400, str(e))
+    ev2["version"] = ev["version"] + 1
+    store.save_event(ev2, ev["version"])
+    return resp(200, _view(eid))
