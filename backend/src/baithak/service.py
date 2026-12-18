@@ -203,14 +203,17 @@ def seat_lookup(ev: dict[str, Any], plan: dict[str, Any] | None, q: str) -> dict
 
 def event_from_venue(body: dict[str, Any]) -> dict[str, Any]:
     """A new wedding on a venue read from a photo, with the demo guest list (or the host's own)."""
-    venue = body["venue"]
-    if not venue.get("tables"):
-        raise BadRequest("The venue has no tables")
+    venue = body.get("venue")
+    validate_venue(venue)
     ev = sample.sample_event()
     ev["venue"] = venue
     ev["name"] = (body.get("name") or "Our winter wedding")[:80]
-    date = body.get("date") or ev["weather"]["date"]
-    ev["subtitle"] = f"Reception · {date} · 7 pm onwards"
+    date = str(body.get("date") or ev["weather"]["date"])
+    try:
+        nice = dt.date.fromisoformat(date).strftime("%d %b %Y").lstrip("0")
+    except ValueError:
+        raise BadRequest("date must look like 2026-12-26")
+    ev["subtitle"] = f"Reception · {nice} · 7 pm onwards"
     ev["weather"] = {"date": date, "startHour": 19, "endHour": 23, "planHour": 21}
     if body.get("guests") and body.get("households"):
         ev["guests"], ev["households"], ev["rules"] = body["guests"], body["households"], body.get("rules", [])

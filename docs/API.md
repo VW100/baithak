@@ -75,7 +75,7 @@ Event docs now carry `weather: {date, startHour, endHour, planHour, planned, hou
 | `GET /events/{id}/weather` | | `{location, date, startHour, endHour, planned, hours:[{time, hour, tempC, feelsC, windKmh, windFromDeg, visibilityM}], fog:{hour, visibilityM, text}\|null, watch, error?}` (live Open-Meteo forecast, 5 pm to 2 am) |
 | `POST /events/{id}/weather/plan` | `{hour}` | same as GET event. The venue now assumes that hour's feels-like temperature and wind (event version bumps, so the plan goes stale) |
 | `POST /events/{id}/watch` | `{enabled, email?}` | watch state. Enabling creates an EventBridge Scheduler schedule (hourly, 2 h before start until 2 am) and optionally subscribes the email to SNS alerts (the recipient must confirm) |
-| `POST /events/{id}/watch/check` | `{hour?}` | `{changed, hour, reasons:[{kind,text}], impact:[{kind:'cold'\|'smoke', table, guests:[names], text}], conditions, planned, fog, summary?\|text?, jobId:string\|null, log}`. With `changed`, a minimal-move re-seat has started: poll `/jobs/{jobId}` like any solve. |
+| `POST /events/{id}/watch/check` | `{hour?, whatIf?: {deltaC?: -10..10, windFromDeg?: 0..360, windKmh?: 0..60}}` (whatIf = a labelled drill: "what if it's 3°C colder than forecast / the wind swings round?"; the result carries `drill` and its summary starts with "Drill (…)") | `{changed, hour, reasons:[{kind,text}], impact:[{kind:'cold'\|'smoke', table, guests:[names], text}], conditions, planned, fog, summary?\|text?, jobId:string\|null, log}`. With `changed`, a minimal-move re-seat has started: poll `/jobs/{jobId}` like any solve. |
 
 Examples: `frontend/public/mock/weather.json`, `watch_check_22.json` (holds), `watch_check_23.json` (re-seats), `event_after_night_watch.json`.
 

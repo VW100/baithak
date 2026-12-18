@@ -1,0 +1,73 @@
+{
+ "changed": true,
+ "reasons": [
+  {
+   "kind": "colder",
+   "text": "It will feel 3.6°C colder than planned (9.4°C outside by 11 pm)."
+  }
+ ],
+ "impact": [
+  {
+   "kind": "cold",
+   "table": "T36",
+   "guests": [
+    "Savitri Srivastava",
+    "Baby Kiaan Srivastava"
+   ],
+   "text": "Table 36 drops from 20.2°C to 16.6°C: Savitri Srivastava, Baby Kiaan Srivastava would feel the cold."
+  }
+ ],
+ "hour": 23,
+ "conditions": {
+  "hour": 23,
+  "time": "2026-12-23T23:00",
+  "ambientC": 9.4,
+  "wind": {
+   "fromDeg": 315,
+   "kmh": 0.3,
+   "label": "calm"
+  },
+  "visibilityM": 4080
+ },
+ "planned": {
+  "hour": 21,
+  "time": "2026-12-23T21:00",
+  "ambientC": 13.0,
+  "wind": {
+   "fromDeg": 333,
+   "kmh": 0.8,
+   "label": "calm"
+  },
+  "visibilityM": 4700
+ },
+ "fog": null,
+ "summary": "Drill (3°C colder than forecast): 11 pm check: It will feel 3.6°C colder than planned (9.4°C outside by 11 pm). 2 guests affected, re-seating them.",
+ "drill": "Drill (3°C colder than forecast)",
+ "jobId": "job-122351-bb6f336a",
+ "log": [
+  {
+   "at": "2026-12-18T17:53+05:30",
+   "source": "manual check",
+   "hour": 23,
+   "changed": false,
+   "jobId": null,
+   "text": "11 pm: feels like 12.4°C, wind calm. The plan still holds."
+  },
+  {
+   "at": "2026-12-18T17:53+05:30",
+   "source": "what-if drill",
+   "hour": 23,
+   "changed": false,
+   "jobId": null,
+   "text": "Drill (wind south-easterly at 8 km/h): 11 pm: The wind turns south-easterly (8.0 km/h), so angithi smoke will drift somewhere new. Nobody vulnerable is affected, so the plan stays."
+  },
+  {
+   "at": "2026-12-18T17:53+05:30",
+   "source": "what-if drill",
+   "hour": 23,
+   "changed": true,
+   "jobId": "job-122351-bb6f336a",
+   "text": "Drill (3°C colder than forecast): 11 pm check: It will feel 3.6°C colder than planned (9.4°C outside by 11 pm). 2 guests affected, re-seating them."
+  }
+ ]
+}

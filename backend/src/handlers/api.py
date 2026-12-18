@@ -310,7 +310,10 @@ def r_watch_check(event, eid):
     b = _body(event)
     _load(eid)
     try:
-        res = nightwatch.run(eid, _hour(b), "manual check")
+        what_if = b.get("whatIf")
+        if what_if is not None and not isinstance(what_if, dict):
+            raise HttpError(400, "whatIf must be an object")
+        res = nightwatch.run(eid, _hour(b), "manual check", what_if or None)
     except ValueError as e:
         raise HttpError(400, str(e))
     return resp(200, res)

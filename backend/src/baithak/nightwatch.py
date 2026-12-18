@@ -45,7 +45,33 @@ def plan_for_hour(ev: dict, hour: int) -> dict:
     return ev2
 
 
-def run(eid: str, hour: int | None, source: str) -> dict[str, Any]:
+def drill(hours: list[dict], hour: int, what_if: dict[str, Any]) -> tuple[list[dict], str]:
+    """'What if' the night goes differently from the forecast: colder, or the wind swings round."""
+    out = [dict(h) for h in hours]
+    h = W.at_hour(out, hour)
+    if not h:
+        raise ValueError(f"No forecast for {W.hour_label(hour)}")
+    parts = []
+    if what_if.get("deltaC") is not None:
+        d = float(what_if["deltaC"])
+        if not -10 <= d <= 10:
+            raise ValueError("deltaC must be between -10 and 10")
+        h["feelsC"] = round(h["feelsC"] + d, 1)
+        h["tempC"] = round(h["tempC"] + d, 1)
+        parts.append(f"{abs(d):g}°C {'colder' if d < 0 else 'warmer'} than forecast")
+    if what_if.get("windFromDeg") is not None:
+        deg = float(what_if["windFromDeg"]) % 360
+        kmh = float(what_if.get("windKmh", max(h["windKmh"], 6)))
+        if not 0 <= kmh <= 60:
+            raise ValueError("windKmh must be 0..60")
+        h["windFromDeg"], h["windKmh"] = int(deg), round(kmh, 1)
+        parts.append(f"wind {W.compass(deg)} at {kmh:g} km/h")
+    if not parts:
+        raise ValueError("Say what to change: deltaC and/or windFromDeg")
+    return out, "Drill (" + ", ".join(parts) + ")"
+
+
+def run(eid: str, hour: int | None, source: str, what_if: dict[str, Any] | None = None) -> dict[str, Any]:
     got = store.get_event(eid)
     if not got:
         raise ValueError("No such event")
@@ -54,7 +80,16 @@ def run(eid: str, hour: int | None, source: str) -> dict[str, Any]:
     hours = _forecast(ev)
     if hour is None:
         hour = watch.night_hour() + 1   # look an hour ahead so people move before they feel it
+    label = None
+    if what_if:
+        hours, label = drill(hours, hour, what_if)
+        source = "what-if drill"
     res = watch.check(ev, hours, hour, plan["assignment"] if plan else None)
+    if label:
+        res["drill"] = label
+        for k in ("summary", "text"):
+            if res.get(k):
+                res[k] = f"{label}: {res[k]}"
     job = None
     if res["changed"]:
         ev2 = res.pop("event")
