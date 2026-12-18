@@ -101,8 +101,11 @@ Resources:
       Environment:
         Variables:
           STATE_MACHINE_ARN: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:baithak-seating-pipeline
+          ALERTS_TOPIC_ARN: !Ref AlertsTopic
+          APP_URL: https://baithak-dfbi9s.amplify.app
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertsTopic.TopicName }
         - Statement:
             - Effect: Allow
               Action: [states:StartExecution]

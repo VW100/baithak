@@ -15,7 +15,8 @@ import boto3
 from strands import Agent, tool
 from strands.models import BedrockModel
 
-from baithak import changes, nova, store
+from baithak import changes, escort, heaters, nightwatch, nova, store
+from baithak import weather as W
 from baithak.nova import plain_text
 
 SM_ARN = os.environ.get("STATE_MACHINE_ARN", "")
@@ -28,7 +29,8 @@ SYSTEM = """You are "Baithak", the seating assistant for an Indian winter weddin
 Always use tools to look things up; never guess a table number. Tables are numbered (table 7 = T07).
 When the host reports a late change (someone cancelled, someone now needs a wheelchair, has asthma...) call record_rsvp_change, then call reseat_guests so the plan is repaired with the fewest moves.
 When the host states a seating wish (keep X and Y apart, put Z near the stage...) call add_seating_rule, then reseat_guests.
-After starting a re-seat, tell the host it is running and that only the families who must move will move."""
+After starting a re-seat, tell the host it is running and that only the families who must move will move.
+For weather, cold or fog questions use weather_tonight; if they worry it is getting colder, run check_night for the next hour that matters (check_night re-seats by itself when needed, so do not call reseat_guests after it). For heaters use heater_advice. For "anyone waiting at the gate / needs help" use who_needs_help."""
 
 
 def _guests() -> dict[str, dict]:
@@ -206,6 +208,63 @@ def reseat_guests() -> str:
     return f"Started ({mode})."
 
 
+@tool
+def weather_tonight() -> str:
+    """Tonight's forecast at the venue hour by hour (feels-like temperature, wind, fog) and what the plan assumes."""
+    w = CTX["event"].get("weather") or {}
+    if not w.get("hours"):
+        return "No forecast for this wedding (no venue location or date)."
+    hours = [f"{W.hour_label(h['hour'])}: feels {h['feelsC']}C, wind {W.wind_label(h['windFromDeg'], h['windKmh'])}"
+             + (f", fog {h['visibilityM']} m" if (h.get("visibilityM") or 9999) < 1000 else "")
+             for h in w["hours"] if 17 <= h["hour"] <= 26]
+    planned = w.get("planned") or {}
+    return json.dumps({"planAssumes": f"{W.hour_label(planned.get('hour', 21))}, feels {planned.get('ambientC')}C",
+                       "hours": hours, "fog": (w.get("fog") or {}).get("text")}, ensure_ascii=False)
+
+
+@tool
+def check_night(hour: int) -> str:
+    """Run the Night Watch check for an hour tonight (21 = 9 pm, 23 = 11 pm, 24 = midnight).
+    If it got colder or the smoke moved onto someone, it re-seats only the people affected.
+
+    Args:
+        hour: the hour to check on the night clock (19..26)
+    """
+    if CTX.get("jobId"):
+        return "A re-seat is already running."
+    res = nightwatch.run(CTX["event"]["id"], int(hour), "Ask Baithak")
+    if res.get("jobId"):
+        CTX["jobId"] = res["jobId"]
+        CTX["actions"].append({"type": "night-watch", "detail": res.get("summary", "")[:120]})
+    return json.dumps({"changed": res["changed"], "summary": res.get("summary") or res.get("text"),
+                       "affected": [x["text"] for x in res.get("impact", [])],
+                       "fog": (res.get("fog") or {}).get("text")}, ensure_ascii=False)
+
+
+@tool
+def heater_advice(price_per_heater: int = 2000) -> str:
+    """How many patio heaters to rent and whether the current ones are enough for the coldest hour.
+
+    Args:
+        price_per_heater: the tent house's quote in rupees per heater per night
+    """
+    plan = heaters.plan(CTX["event"], float(price_per_heater), 12)
+    rec = plan["options"][plan["recommended"]]
+    return json.dumps({"advice": plan["note"], "recommended": rec["n"], "current": plan["current"]["n"],
+                       "currentChillyGuests": plan["current"]["chillyGuests"], "saving": plan["saving"]},
+                      ensure_ascii=False)
+
+
+@tool
+def who_needs_help() -> str:
+    """Escort requests from guests at the gate (wheelchair, walker, elders) and who is expected to need help."""
+    q = escort.queue(CTX["event"], CTX.get("plan"))
+    open_ = [f"{r['name']} ({r['label']}) to table {(r.get('table') or {}).get('label', '?')}"
+             for r in q["requests"] if r["status"] != "done"][:8]
+    return json.dumps({"waiting": open_, "counts": q["counts"], "expectedNeedingHelp": len(q["expected"])},
+                      ensure_ascii=False)
+
+
 def handler(event: dict, context: Any) -> dict:
     try:
         eid = event.get("pathParameters", {}).get("id", "")
@@ -231,7 +290,8 @@ def handler(event: dict, context: Any) -> dict:
         model = BedrockModel(model_id=MODEL_ID, temperature=0.2, max_tokens=700)
         agent = Agent(model=model, system_prompt=SYSTEM, messages=history, callback_handler=None,
                       tools=[find_guest, table_details, plan_overview, who_is_cold, record_rsvp_change,
-                             add_seating_rule, reseat_guests])
+                             add_seating_rule, reseat_guests, weather_tonight, check_night, heater_advice,
+                             who_needs_help])
         result = agent(msg)
         reply = str(result).strip()
         reply = plain_text(re.sub(r"<thinking>.*?</thinking>", "", reply, flags=re.S))
