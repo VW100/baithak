@@ -1,0 +1,18 @@
+# local tooling
+CLAUDE.md
+.claude/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+dist/
+.build/
+.aws-sam/
+*.zip
+.env
+.env.*
+*.local
+.DS_Store
+video/out/
+video/tmp/
