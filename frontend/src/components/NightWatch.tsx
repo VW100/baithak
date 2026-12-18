@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Conditions, EventView, ForecastHour, JobStatus, WatchCheck, WatchState, WeatherView } from '../types'
+import type { Conditions, EventView, ForecastHour, JobStatus, WatchCheck, WatchState, WeatherView, WhatIf } from '../types'
 import { api, errorText } from '../api'
 import { heatColor } from '../lib/colors'
 import { fmtInt } from '../lib/format'
 import { dayLabel, FOG_M, fmtKmh, fmtVis, hasForecast, hourLabel, logTime, MIST_M, scheduleText, windLabel } from '../lib/weather'
 import PipelineStepper from './PipelineStepper'
+import { absoluteUrl } from '../lib/router'
 
 interface Props {
   eventId: string
@@ -16,6 +17,8 @@ interface Props {
   onWatchJob: (label: string, jobId: string) => void
   /** minimal-move re-seat after the venue switched to another hour's forecast */
   onReseat: () => void
+  /** bring back an earlier plan version (undo a drill) */
+  onUndo: (version: number) => Promise<void>
   /** a re-seat started by Night Watch, while it runs (or just finished / failed) */
   job: { label: string; status: JobStatus | null } | null
   jobError: { kind: string; text: string }[] | null
@@ -97,7 +100,15 @@ function ForecastStrip({ hours, planned, startHour, endHour, selected, onSelect 
   )
 }
 
-export default function NightWatch({ eventId, view, watch, onWatch, onView, onWatchJob, onReseat, job, jobError, busy }: Props) {
+type Drill = 'c3' | 'c5' | 'wind' | 'custom'
+
+/** "Drill (3°C colder than forecast): 11 pm check: …" -> ["3°C colder than forecast", "11 pm check: …"] */
+export function splitDrill(text: string): [string | null, string] {
+  const m = text.match(/^Drill \(([^)]*)\):\s*(.*)$/s)
+  return m ? [m[1], m[2]] : [null, text]
+}
+
+export default function NightWatch({ eventId, view, watch, onWatch, onView, onWatchJob, onReseat, onUndo, job, jobError, busy }: Props) {
   const ev = view.event
   const can = hasForecast(view)
   const [wx, setWx] = useState<WeatherView | null>(null)
@@ -114,6 +125,10 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
   const [checkErr, setCheckErr] = useState<string | null>(null)
   const [result, setResult] = useState<WatchCheck | null>(null)
   const [resultPlanFrom, setResultPlanFrom] = useState<number | null>(null)
+  const [drill, setDrill] = useState<Drill | null>(null)
+  const [customC, setCustomC] = useState(-4)
+  const [undoing, setUndoing] = useState(false)
+  const [undone, setUndone] = useState<number | null>(null)
   const resultRef = useRef<HTMLDivElement>(null)
   const doneShown = useRef(false)
 
@@ -171,13 +186,19 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
     } catch (err) { setWatchErr(errorText(err)) } finally { setWatchBusy(false) }
   }
 
+  const whatIf: WhatIf | undefined = drill === 'c3' ? { deltaC: -3 } : drill === 'c5' ? { deltaC: -5 }
+    : drill === 'custom' ? { deltaC: customC }
+      : drill === 'wind' ? { windFromDeg: ((planned?.wind.fromDeg ?? 0) + 180) % 360, windKmh: 8 } : undefined
+  const drillLabel = drill === 'wind' ? 'wind turns' : whatIf?.deltaC != null
+    ? `${Math.abs(whatIf.deltaC)}°C ${whatIf.deltaC < 0 ? 'colder' : 'warmer'}` : ''
+
   async function runCheck() {
     if (checkHour == null) return
-    setChecking(true); setCheckErr(null); setResult(null)
+    setChecking(true); setCheckErr(null); setResult(null); setUndone(null)
     doneShown.current = false
     setResultPlanFrom(plan?.version ?? null)
     try {
-      const res = await api.watchCheck(eventId, checkHour)
+      const res = await api.watchCheck(eventId, checkHour, whatIf)
       setResult(res)
       if (res.log) onWatch({ ...(watch ?? { enabled: false, schedule: null, alertsTo: null, alertsNote: null }), log: res.log })
       if (res.changed && res.jobId) onWatchJob('Night Watch is re-seating', res.jobId)
@@ -203,6 +224,12 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
   }
 
   const headline = result?.summary || result?.text || ''
+  const [drillName, headlineText] = splitDrill(headline)
+
+  async function undo(version: number) {
+    setUndoing(true)
+    try { await onUndo(version); setUndone(version) } catch (e) { setCheckErr(errorText(e)) } finally { setUndoing(false) }
+  }
   const extraReasons = (result?.reasons ?? []).filter((r) => !headline.includes(r.text))
   const doneAfterCheck = result?.changed && !job && plan && resultPlanFrom != null && plan.version > resultPlanFrom
   const coldAtSel = sel && planned ? Math.round((planned.ambientC - sel.feelsC) * 10) / 10 : 0
@@ -317,7 +344,7 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
       <section className="nw-card">
         <div className="nw-card-head">
           <b>Run a check now</b>
-          <span className="muted small">Replay the watch for any hour tonight, exactly as the hourly check would run it.</span>
+          <span className="muted small">Replay the watch for any hour tonight, or rehearse a bad night with a drill.</span>
         </div>
         {later.length > 0 ? (
           <div className="nw-hours" role="radiogroup" aria-label="Hour to check">
@@ -331,9 +358,31 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
         ) : hours.length > 0 ? (
           <div className="muted small">The plan already assumes the last hour of the night.</div>
         ) : null}
+        <div className="nw-drills" role="radiogroup" aria-label="What if">
+          <span className="nw-drills-label">What if…</span>
+          {([['c3', '3°C colder'], ['c5', '5°C colder'], ['wind', 'Wind turns (smoke shifts)'], ['custom', 'Custom']] as [Drill, string][]).map(([k, label]) => (
+            <button key={k} role="radio" aria-checked={drill === k} className={`chip chip-small nw-drill-chip${drill === k ? ' is-on' : ''}`}
+              onClick={() => setDrill(drill === k ? null : k)}>{k === 'wind' ? '🧭 ' : k === 'custom' ? '' : '🌡 '}{label}</button>
+          ))}
+          {drill === 'custom' && (
+            <span className="nw-stepper">
+              <button aria-label="Colder" onClick={() => setCustomC((c) => Math.max(-10, c - 1 === 0 ? -1 : c - 1))} disabled={customC <= -10}>−</button>
+              <b>{Math.abs(customC)}°C {customC < 0 ? 'colder' : customC > 0 ? 'warmer' : ''}</b>
+              <button aria-label="Warmer" onClick={() => setCustomC((c) => Math.min(10, c + 1 === 0 ? 1 : c + 1))} disabled={customC >= 10}>+</button>
+            </span>
+          )}
+        </div>
+        {drill && (
+          <div className="nw-drill-note">
+            <span className="pill pill-drill tiny">DRILL</span>
+            <span>Drills re-seat for real, so you see exactly who would move. Undo any time from plan history (the <b>Plan v{plan?.version ?? ''} ▾</b> button at the top).</span>
+          </div>
+        )}
         <div className="row gap8 wrap nw-check-row">
-          <button className="btn btn-small" disabled={checking || busy || !plan || checkHour == null} onClick={runCheck}>
-            {checking ? 'Checking the forecast…' : checkHour != null ? `Check ${hourLabel(checkHour)}` : 'Run a check'}
+          <button className={`btn btn-small${drill ? ' btn-drill' : ''}`} disabled={checking || busy || !plan || checkHour == null || (drill === 'custom' && customC === 0)} onClick={runCheck}>
+            {checking ? (drill ? 'Running the drill…' : 'Checking the forecast…')
+              : checkHour == null ? 'Run a check'
+                : drill ? `Run drill: ${hourLabel(checkHour)}, ${drillLabel}` : `Check ${hourLabel(checkHour)}`}
           </button>
           {!plan && <span className="muted small">Seat everyone first, then there's a plan to check.</span>}
           {plan && planned && checkHour != null && !checking && (
@@ -344,15 +393,19 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
 
         {checking && (
           <div className="nw-result is-loading">
-            <span className="shimmer-text">Pulling the {checkHour != null ? hourLabel(checkHour) : ''} forecast and checking every table…</span>
+            <span className="shimmer-text">{drill ? `Bending the ${checkHour != null ? hourLabel(checkHour) : ''} forecast (${drillLabel}) and checking every table…`
+              : `Pulling the ${checkHour != null ? hourLabel(checkHour) : ''} forecast and checking every table…`}</span>
           </div>
         )}
 
         {result && (
-          <div ref={resultRef} className={`nw-result ${result.changed ? 'is-changed' : 'is-holds'}`}>
+          <div ref={resultRef} className={`nw-result ${result.changed ? 'is-changed' : 'is-holds'}${result.drill ? ' is-drill' : ''}`}>
+            {(result.drill || drillName) && (
+              <div className="nw-drill-tag"><span className="pill pill-drill tiny">DRILL</span>{drillName ?? result.drill}</div>
+            )}
             {result.changed ? (
               <>
-                <div className="nw-result-head"><span className="nw-result-ico">❄</span><b>{result.summary || result.text}</b></div>
+                <div className="nw-result-head"><span className="nw-result-ico">❄</span><b>{headlineText}</b></div>
                 {extraReasons.length > 0 && (
                   <ul className="nw-reasons">
                     {extraReasons.map((r, i) => <li key={i}><span>{r.kind === 'wind' ? '🧭' : '🌡'}</span>{r.text}</li>)}
@@ -362,17 +415,20 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
                   <>
                     <div className="nw-mini">Who it hits</div>
                     <ul className="nw-impact">
-                      {result.impact.map((x, i) => (
+                      {result.impact.slice(0, 5).map((x, i) => (
                         <li key={i}><span className="nw-imp-ico">{x.kind === 'smoke' ? '🫁' : '🧣'}</span><span>{x.text}</span></li>
                       ))}
                     </ul>
+                    {result.impact.length > 5 && (
+                      <div className="muted small nw-more">and {result.impact.length - 5} more tables ({result.impact.slice(5).reduce((n, x) => n + x.guests.length, 0)} more guests)</div>
+                    )}
                   </>
                 )}
               </>
             ) : (
               <>
                 <div className="nw-result-head"><span className="nw-result-ico ok">✓</span><b>Plan holds</b></div>
-                <p className="nw-holds-txt">{result.text}</p>
+                <p className="nw-holds-txt">{headlineText}</p>
                 {extraReasons.length > 0 && (
                   <ul className="nw-reasons">
                     {extraReasons.map((r, i) => <li key={i}><span>{r.kind === 'wind' ? '🧭' : '🌡'}</span>{r.text}</li>)}
@@ -391,15 +447,32 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
         {jobError && !job && (
           <div className="alert alert-bad small nw-err">{jobError.map((c, i) => <div key={i}>{c.text}</div>)}</div>
         )}
-        {doneAfterCheck && plan && (
+        {doneAfterCheck && plan && undone == null && (
           <div className="nw-done" ref={(el) => { if (el && !doneShown.current) { doneShown.current = true; el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) } }}>
             <b>✓ Re-seated in plan v{plan.version}</b>
             <span>
               {fmtInt(plan.moves.length)} guest{plan.moves.length === 1 ? '' : 's'} moved, {fmtInt(Math.max(0, Object.keys(plan.assignment).length - plan.moves.length - plan.newlySeated.length))} untouched. The tables that changed are pulsing on the map.
             </span>
+            {result?.drill && resultPlanFrom != null && (
+              <button className="btn btn-ghost btn-small nw-undo" disabled={undoing || busy} onClick={() => undo(resultPlanFrom)}>
+                {undoing ? 'Undoing…' : `↺ Undo the drill (back to plan v${resultPlanFrom}'s seats)`}
+              </button>
+            )}
           </div>
         )}
+        {undone != null && (
+          <div className="nw-done is-undone"><b>↺ Seats from plan v{undone} are back</b><span>Saved as a new version, so the drill stays in plan history too.</span></div>
+        )}
       </section>
+
+      <a className="nw-ushers" href={absoluteUrl(`/e/${eventId}/ushers`)} target="_blank" rel="noreferrer">
+        <span className="nw-ico">🙏</span>
+        <span>
+          <b>Volunteer queue for the night</b>
+          <span>Guests ask for a wheelchair escort or an arm to lean on from find-my-seat; cousins at the gate see who, which table and the way there.</span>
+        </span>
+        <span className="nw-ushers-go">Open ↗</span>
+      </a>
 
       {/* log */}
       <section className="nw-logsec">
@@ -411,17 +484,22 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
           <div className="muted small nw-note">No checks yet. Each hourly check (or one you run above) lands here.</div>
         ) : (
           <ul className="nw-log">
-            {log.map((e, i) => (
-              <li key={`${e.at}-${e.hour}-${i}`} className={e.changed ? 'is-changed' : undefined}>
-                <div className="nw-log-meta">
-                  <span>{logTime(e.at)}</span>
-                  <span className="pill tiny">{e.source}</span>
-                  <span>for {hourLabel(e.hour)}</span>
-                  {e.changed && <span className="pill pill-new tiny">re-seated</span>}
-                </div>
-                <div className="nw-log-text">{e.text}</div>
-              </li>
-            ))}
+            {log.map((e, i) => {
+              const [dname, dtext] = splitDrill(e.text)
+              const isDrill = e.source === 'what-if drill' || !!dname
+              return (
+                <li key={`${e.at}-${e.hour}-${i}`} className={`${e.changed ? 'is-changed' : ''}${isDrill ? ' is-drill' : ''}`}>
+                  <div className="nw-log-meta">
+                    <span>{logTime(e.at)}</span>
+                    {isDrill ? <span className="pill pill-drill tiny" title={dname ?? undefined}>DRILL</span> : <span className="pill tiny">{e.source}</span>}
+                    <span>for {hourLabel(e.hour)}</span>
+                    {e.changed && <span className="pill pill-new tiny">re-seated</span>}
+                  </div>
+                  {dname && <div className="nw-log-drill">{dname}</div>}
+                  <div className="nw-log-text">{dtext}</div>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>

@@ -18,6 +18,7 @@ import QrModal from '../components/QrModal'
 import NightWatch from '../components/NightWatch'
 import HeaterPlanner, { type HeaterPreview } from '../components/HeaterPlanner'
 import InboxModal from '../components/InboxModal'
+import PlanHistory from '../components/PlanHistory'
 
 type LeftTab = 'guests' | 'rules' | 'care'
 type RightTab = 'plan' | 'details' | 'watch' | 'heaters'
@@ -74,7 +75,7 @@ export default function Planner({ id }: { id: string }) {
       window.clearTimeout(animTimer.current)
       animTimer.current = window.setTimeout(() => setAnim({ pulse: EMPTY, fresh: EMPTY, moved: EMPTY }), 7000)
     }
-    if (np && changed) setShowDiff(np.mode === 'repair' && !!np.changeSummary)
+    if (np && changed) setShowDiff(np.mode === 'repair' && (!!np.changeSummary || np.moves.length > 0 || np.newlySeated.length > 0))
     setView(next)
   }, [])
 
@@ -128,6 +129,23 @@ export default function Planner({ id }: { id: string }) {
     setRightTab((t) => (tid ? 'details' : t === 'details' ? 'plan' : t))
   }, [])
 
+  // Plan history: a new version with an older version's seats. Show what changed like any re-seat.
+  const restorePlan = useCallback(async (version: number) => {
+    const prev = viewRef.current
+    const next = await api.restorePlan(id, version)
+    if (!alive.current) return
+    if (prev?.plan && next.plan && !next.plan.moves.length) {
+      const moves: { guest: string; from: string; to: string }[] = []
+      for (const [g, t] of Object.entries(next.plan.assignment)) {
+        const from = prev.plan.assignment[g]
+        if (from && from !== t) moves.push({ guest: g, from, to: t })
+      }
+      next.plan = { ...next.plan, moves }
+    }
+    applyView(next, prev)
+    setShowDiff(!!next.plan?.changeSummary)
+  }, [id, applyView])
+
   // Night Watch started a minimal-move re-seat: show the colder venue right away, then poll like any solve
   const watchJob = useCallback((label: string, jobId: string) => {
     runJob(label, async () => {
@@ -177,14 +195,15 @@ export default function Planner({ id }: { id: string }) {
         <div className="top-stats">
           <span className="pill">{fmtInt(attending)} guests</span>
           <span className="pill">{view.event.venue.tables.length} tables</span>
-          {plan && <span className="pill pill-gold">Plan v{plan.version}</span>}
+          {plan && <PlanHistory eventId={id} version={plan.version} busy={busy} onRestore={restorePlan} />}
           {stale && <span className="pill pill-warn">out of date</span>}
           {MOCK && <span className="pill pill-grey" title="Running on bundled demo data">offline demo</span>}
         </div>
         <div className="top-actions">
-          <button className="btn btn-ghost btn-small" onClick={() => setInbox(true)} disabled={!plan || busy} title="Paste WhatsApp messages or drop a screenshot">💬 RSVP inbox</button>
-          <button className="btn btn-ghost btn-small" onClick={() => setQr(true)} disabled={!plan}>▦ Find-my-seat QR</button>
-          <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/print`)} disabled={!plan}>⎙ Table cards</button>
+          <button className="btn btn-ghost btn-small" onClick={() => setInbox(true)} disabled={!plan || busy} title="Paste WhatsApp messages or drop a screenshot">💬 <span className="ta-long">RSVP inbox</span><span className="ta-short">Inbox</span></button>
+          <button className="btn btn-ghost btn-small" onClick={() => setQr(true)} disabled={!plan} title="Find-my-seat QR for the gate">▦ <span className="ta-long">Find-my-seat QR</span><span className="ta-short">QR</span></button>
+          <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/print`)} disabled={!plan} title="Printable table cards">⎙ <span className="ta-long">Table cards</span><span className="ta-short">Cards</span></button>
+          <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}/caterer`)} disabled={!plan} title="Diets per table, high chairs and chai rounds">🍲 <span className="ta-long">Caterer sheet</span><span className="ta-short">Caterer</span></button>
         </div>
       </header>
 
@@ -203,7 +222,7 @@ export default function Planner({ id }: { id: string }) {
       </aside>
 
       <main className="center">
-        {showDiff && plan?.changeSummary && !heaterPreview && <DiffBanner view={view} onPickGuest={pickGuest} onClose={() => setShowDiff(false)} />}
+        {showDiff && plan && !heaterPreview && <DiffBanner view={view} onPickGuest={pickGuest} onClose={() => setShowDiff(false)} />}
         {!plan && !busy && (
           <div className="map-cta">
             <div>
@@ -234,6 +253,7 @@ export default function Planner({ id }: { id: string }) {
           <div className="panel-body" hidden={rightTab !== 'watch'}>
             <NightWatch eventId={id} view={view} watch={watch} onWatch={setWatch} onView={setView} onWatchJob={watchJob}
               onReseat={() => runJob('Re-seating for the new forecast', () => api.solve(id, { mode: 'repair' }))}
+              onUndo={restorePlan}
               job={job?.kind === 'watch' ? job : null} jobError={conflictKind === 'watch' ? conflicts : null} busy={busy} />
           </div>
         )}
@@ -264,6 +284,15 @@ export default function Planner({ id }: { id: string }) {
                       <div className="row gap8 wrap">
                         <button className="btn btn-small" onClick={() => runJob('Re-seating (minimal moves)', () => api.solve(id, { mode: 'repair' }))}>Re-seat, minimal moves</button>
                         <button className="btn btn-ghost btn-small" onClick={() => runJob('Re-seating from scratch', () => api.solve(id, { mode: 'fresh' }))}>From scratch</button>
+                      </div>
+                    </div>
+                  )}
+                  {!stale && !busy && (plan.evaluation.unseated?.length ?? 0) > 0 && (
+                    <div className="alert alert-warn">
+                      <b>{plan.evaluation.unseated.length} guest{plan.evaluation.unseated.length === 1 ? '' : 's'} not seated yet.</b>
+                      <span className="small"> They joined after the version you restored.</span>
+                      <div className="row gap8 wrap">
+                        <button className="btn btn-small" onClick={() => runJob('Seating the newcomers (minimal moves)', () => api.solve(id, { mode: 'repair' }))}>Re-seat with minimal moves</button>
                       </div>
                     </div>
                   )}

@@ -103,6 +103,9 @@ export default function Landing() {
           <p className="lede">Keep Dadi warm. Keep the feuding uncles apart. Re-seat 400 guests in seconds when the Guptas show up with six extra.</p>
           <div className="row gap12 wrap">
             <button className="btn btn-glow btn-big" onClick={open} disabled={busy}>{busy ? 'Setting up the lawn…' : 'Open the demo wedding →'}</button>
+            <button className="btn btn-ghost btn-big" onClick={() => navigate('/new')}>Plan your own lawn from a photo →</button>
+          </div>
+          <div className="hero-meta">
             <span className="muted small">Ananya weds Kabir · Phulkari Lawns, Amritsar · Wed 23 Dec, on the real forecast{MOCK ? ' · offline demo' : ''}</span>
           </div>
           {err && <div className="alert alert-bad small">{err}</div>}

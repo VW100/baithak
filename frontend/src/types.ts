@@ -1,6 +1,7 @@
 export type Side = 'bride' | 'groom' | 'both'
 export type Age = 'elder' | 'adult' | 'teen' | 'child' | 'infant'
 export type Need = 'wheelchair' | 'walker' | 'hearing' | 'smoke_sensitive' | 'cold_sensitive'
+export type Diet = 'veg' | 'jain' | 'nonveg' | 'baby'
 
 export interface Table {
   id: string
@@ -131,8 +132,26 @@ export interface WatchCheck {
   fog?: FogWarning | null
   summary?: string
   text?: string
+  /** set for a what-if drill, e.g. "Drill (3°C colder than forecast)" */
+  drill?: string
   jobId: string | null
   log?: WatchLogEntry[]
+}
+
+/** A labelled rehearsal: "what if it's 3°C colder than forecast / the wind swings round?" */
+export interface WhatIf { deltaC?: number; windFromDeg?: number; windKmh?: number }
+
+export interface PlanSummary {
+  version: number
+  createdAt: string
+  mode: 'fresh' | 'repair' | 'manual'
+  changeSummary: string | null
+  status: string | null
+  score: number
+  moves: number
+  newlySeated: number
+  eventVersion?: number
+  current: boolean
 }
 
 export interface Guest {
@@ -145,6 +164,7 @@ export interface Guest {
   relation: string
   rsvp: 'yes' | 'no'
   late?: boolean
+  diet?: Diet
 }
 
 export interface Household {
@@ -208,7 +228,7 @@ export interface Plan {
   mode: 'fresh' | 'repair' | 'manual'
   eventVersion: number
   changeSummary: string | null
-  status: 'OPTIMAL' | 'FEASIBLE' | 'MANUAL'
+  status: 'OPTIMAL' | 'FEASIBLE' | 'MANUAL' | 'RESTORED'
   assignment: Record<string, string>
   unitOfGuest: Record<string, string>
   moves: { guest: string; from: string; to: string }[]
@@ -339,6 +359,42 @@ export interface InboxProposal {
 }
 
 export interface InboxResult { summary: string; proposals: InboxProposal[] }
+
+// ---------- Venue from a photo ----------
+
+export interface VenueFromPhoto {
+  venue: Venue
+  derived: { tableMetrics: Record<string, TableMetric>; heatGrid: HeatGrid }
+  stats: { tables: number; seats: number; features: Record<string, number>; accessibleTables: number }
+  notes: string
+}
+
+// ---------- Escort help on the night ----------
+
+export type HelpKind = 'wheelchair' | 'walker' | 'elder' | 'other'
+export type HelpStatus = 'open' | 'on_the_way' | 'done'
+
+export interface HelpRequest {
+  id: string
+  guestId: string
+  name: string
+  relation: string
+  needs: Need[]
+  kind: HelpKind
+  label: string
+  note: string
+  table: { id: string; label: string; x: number; y: number } | null
+  status: HelpStatus
+  createdAt: string
+  updatedAt: string | null
+  by: string | null
+}
+
+export interface HelpQueue {
+  requests: HelpRequest[]
+  expected: { guestId: string; name: string; relation: string; needs: Need[]; table: { id: string; label: string } | null }[]
+  counts: Record<HelpStatus, number>
+}
 
 export const PIPELINE_STEPS = [
   'Check feasibility',

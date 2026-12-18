@@ -10,111 +10,107 @@
  "planned": {
   "hour": 21,
   "time": "2026-12-23T21:00",
-  "ambientC": 11.5,
+  "ambientC": 13,
   "wind": {
-   "fromDeg": 101,
-   "kmh": 1.8,
-   "label": "light easterly"
+   "fromDeg": 333,
+   "kmh": 0.8,
+   "label": "calm"
   },
-  "visibilityM": 1160
+  "visibilityM": 4700
  },
  "hours": [
   {
    "time": "2026-12-23T17:00",
    "hour": 17,
-   "tempC": 16.4,
-   "feelsC": 17.2,
-   "windKmh": 0.7,
-   "windFromDeg": 270,
+   "tempC": 15.9,
+   "feelsC": 16.3,
+   "windKmh": 2.9,
+   "windFromDeg": 300,
    "visibilityM": 6560
   },
   {
    "time": "2026-12-23T18:00",
    "hour": 18,
-   "tempC": 15.2,
-   "feelsC": 16.0,
-   "windKmh": 0.4,
-   "windFromDeg": 360,
-   "visibilityM": 4940
+   "tempC": 14.8,
+   "feelsC": 15.2,
+   "windKmh": 2.4,
+   "windFromDeg": 306,
+   "visibilityM": 6040
   },
   {
    "time": "2026-12-23T19:00",
    "hour": 19,
-   "tempC": 14.0,
-   "feelsC": 14.6,
-   "windKmh": 1.0,
-   "windFromDeg": 59,
-   "visibilityM": 3320
+   "tempC": 13.8,
+   "feelsC": 14.2,
+   "windKmh": 1.7,
+   "windFromDeg": 319,
+   "visibilityM": 5540
   },
   {
    "time": "2026-12-23T20:00",
    "hour": 20,
-   "tempC": 12.8,
-   "feelsC": 13.1,
-   "windKmh": 1.7,
-   "windFromDeg": 77,
-   "visibilityM": 1700
+   "tempC": 13.1,
+   "feelsC": 13.4,
+   "windKmh": 1.2,
+   "windFromDeg": 333,
+   "visibilityM": 5020
   },
   {
    "time": "2026-12-23T21:00",
    "hour": 21,
-   "tempC": 11.5,
-   "feelsC": 11.5,
-   "windKmh": 1.8,
-   "windFromDeg": 101,
-   "visibilityM": 1160
+   "tempC": 12.7,
+   "feelsC": 13,
+   "windKmh": 0.8,
+   "windFromDeg": 333,
+   "visibilityM": 4700
   },
   {
    "time": "2026-12-23T22:00",
    "hour": 22,
-   "tempC": 10.2,
-   "feelsC": 9.8,
-   "windKmh": 2.4,
-   "windFromDeg": 132,
-   "visibilityM": 600
+   "tempC": 12.5,
+   "feelsC": 12.8,
+   "windKmh": 0.4,
+   "windFromDeg": 297,
+   "visibilityM": 4400
   },
   {
    "time": "2026-12-23T23:00",
    "hour": 23,
-   "tempC": 9.3,
-   "feelsC": 8.6,
-   "windKmh": 2.8,
-   "windFromDeg": 140,
-   "visibilityM": 60
+   "tempC": 12.2,
+   "feelsC": 12.4,
+   "windKmh": 0.3,
+   "windFromDeg": 315,
+   "visibilityM": 4080
   },
   {
    "time": "2026-12-24T00:00",
    "hour": 24,
-   "tempC": 9.1,
-   "feelsC": 8.4,
-   "windKmh": 2.8,
-   "windFromDeg": 125,
-   "visibilityM": 60
+   "tempC": 11.3,
+   "feelsC": 11.3,
+   "windKmh": 1.1,
+   "windFromDeg": 9,
+   "visibilityM": 2820
   },
   {
    "time": "2026-12-24T01:00",
    "hour": 25,
-   "tempC": 9.3,
-   "feelsC": 8.6,
-   "windKmh": 2.9,
-   "windFromDeg": 101,
-   "visibilityM": 80
+   "tempC": 10.3,
+   "feelsC": 9.9,
+   "windKmh": 2.4,
+   "windFromDeg": 13,
+   "visibilityM": 1580
   },
   {
    "time": "2026-12-24T02:00",
    "hour": 26,
-   "tempC": 9.5,
-   "feelsC": 8.8,
-   "windKmh": 3.2,
-   "windFromDeg": 87,
-   "visibilityM": 80
+   "tempC": 9.4,
+   "feelsC": 8.7,
+   "windKmh": 3,
+   "windFromDeg": 17,
+   "visibilityM": 320
   }
  ],
- "fog": {
-  "hour": 23,
-  "visibilityM": 60,
-  "text": "Fog from about 11 pm (visibility 60 m). Guests driving home late should leave early or stay over."
- },
+ "fog": null,
  "watch": {
   "enabled": false,
   "schedule": null,

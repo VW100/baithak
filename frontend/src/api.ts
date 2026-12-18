@@ -1,6 +1,7 @@
 import type {
-  AiRuleResult, AskResult, Conditions, EventDoc, EventView, Evaluation, Guest, HeaterOption, HeaterPlan, InboxChange, InboxResult,
-  JobStatus, Plan, Rule, Scenario, ScenarioChange, SeatLookup, StepStatus, WatchCheck, WatchImpact, WatchLogEntry, WatchState, WeatherView,
+  AiRuleResult, AskResult, Conditions, EventDoc, EventView, Evaluation, Guest, HeaterOption, HeaterPlan, HelpKind, HelpQueue, HelpRequest,
+  HelpStatus, InboxChange, InboxResult, JobStatus, Plan, PlanSummary, Rule, Scenario, ScenarioChange, SeatLookup, StepStatus, Venue,
+  VenueFromPhoto, WatchCheck, WatchImpact, WatchLogEntry, WatchState, WeatherView, WhatIf,
 } from './types'
 import { PIPELINE_STEPS } from './types'
 import { conditionsAt, hourLabel } from './lib/weather'
@@ -65,6 +66,7 @@ async function loadJson<T>(name: string): Promise<T> {
 async function mockState(): Promise<EventView> {
   if (!mockView) {
     mockView = await loadJson<EventView>('event.json')
+    mockRescore(mockView)   // the bundled plan's per-table numbers follow the bundled forecast
     mockPlan0 = clone(mockView.plan)
   }
   return mockView
@@ -102,8 +104,51 @@ function mockJobStatus(id: string): JobStatus {
     return { name, status, ms }
   })
   const done = elapsed >= acc
-  if (done && !job.finished) { job.finished = true; job.finish() }
+  if (done && !job.finished) { job.finished = true; recordPlan(); job.finish(); recordPlan() }
   return { status: done ? 'SUCCEEDED' : 'RUNNING', steps, planVersion: done ? mockView?.plan?.version : undefined }
+}
+
+// --- Plan history (mock) ------------------------------------------------------
+
+/** every plan version this offline session has made, oldest first */
+let mockPlans: Plan[] = []
+
+function recordPlan() {
+  const p = mockView?.plan
+  if (p && !mockPlans.some((x) => x.version === p.version)) mockPlans.push(clone(p))
+}
+
+async function mockPlanList(): Promise<{ plans: PlanSummary[] }> {
+  const v = await mockState()
+  recordPlan()
+  await sleep(300)
+  const cur = v.plan?.version
+  return {
+    plans: [...mockPlans].sort((a, b) => b.version - a.version).map((p) => ({
+      version: p.version, createdAt: p.createdAt, mode: p.mode, changeSummary: p.changeSummary, status: p.status,
+      score: p.evaluation.score, moves: p.moves.length, newlySeated: p.newlySeated.length, eventVersion: p.eventVersion, current: p.version === cur,
+    })),
+  }
+}
+
+/** A new version with an old version's seats, re-scored for tonight's guest list (newcomers stay unseated). */
+async function mockRestore(version: number): Promise<EventView> {
+  const v = await mockState()
+  recordPlan()
+  const old = mockPlans.find((p) => p.version === version)
+  if (!old) throw new ApiError(404, 'No such plan version')
+  const attending = new Set(v.event.guests.filter((g) => g.rsvp === 'yes').map((g) => g.id))
+  const tables = new Set(v.event.venue.tables.map((t) => t.id))
+  const assignment = Object.fromEntries(Object.entries(old.assignment).filter(([g, t]) => attending.has(g) && tables.has(t)))
+  const next = Math.max(...mockPlans.map((p) => p.version), v.plan?.version ?? 0) + 1
+  v.plan = {
+    ...clone(old), assignment, version: next, mode: 'manual', status: 'RESTORED', changeSummary: `Restored plan v${old.version}`,
+    moves: [], newlySeated: [], eventVersion: v.event.version, createdAt: new Date().toISOString(), narrative: null, solveMs: 0,
+  }
+  mockRescore(v)
+  recordPlan()
+  await sleep(500)
+  return mockOut(v)
 }
 
 // --- Night Watch (mock) ------------------------------------------------------
@@ -248,23 +293,34 @@ function mockWarmSwaps(v: EventView, only?: string[], prefer?: Set<string>) {
   return { moves, swapped }
 }
 
-/** Same rule as the backend: an elder or baby whose table stops being cozy once it gets colder. */
-function mockColdImpact(v: EventView, delta: number): WatchImpact[] {
+/**
+ * Same rule as the backend: who, concretely, would be worse off if we kept the seating under new conditions?
+ * An elder or baby whose table stops being cozy, or an asthmatic guest the angithi smoke now reaches.
+ */
+function mockImpact(v: EventView, cond: Conditions): WatchImpact[] {
   const plan = v.plan
   if (!plan) return []
-  const m = v.derived.tableMetrics
+  const before = v.derived.tableMetrics
+  const after = deriveClimate({ ...v.event.venue, ambientC: cond.ambientC, wind: { ...cond.wind } }).tableMetrics
   const label = new Map(v.event.venue.tables.map((t) => [t.id, t.label]))
   const cold: Record<string, string[]> = {}
+  const smoke: Record<string, string[]> = {}
   for (const g of v.event.guests) {
     const t = plan.assignment[g.id]
-    if (!t || g.rsvp !== 'yes' || !m[t] || !isColdVulnerable(g)) continue
-    if (m[t].feelsC >= COZY_C && r1(m[t].feelsC + delta) < COZY_C) (cold[t] ||= []).push(g.name)
+    if (!t || g.rsvp !== 'yes' || !before[t] || !after[t]) continue
+    if (isColdVulnerable(g) && before[t].feelsC >= COZY_C && after[t].feelsC < COZY_C) (cold[t] ||= []).push(g.name)
+    if (g.needs.includes('smoke_sensitive') && after[t].smoke >= SMOKE_LIMIT && before[t].smoke < SMOKE_LIMIT) (smoke[t] ||= []).push(g.name)
   }
   const names = (n: string[]) => n.slice(0, 3).join(', ') + (n.length > 3 ? ` and ${n.length - 3} more` : '')
-  return Object.keys(cold).sort().map((t) => ({
-    kind: 'cold', table: t, guests: cold[t],
-    text: `Table ${label.get(t)} drops from ${m[t].feelsC}°C to ${r1(m[t].feelsC + delta)}°C: ${names(cold[t])} would feel the cold.`,
-  }))
+  return [
+    ...Object.keys(cold).sort().map((t) => ({
+      kind: 'cold', table: t, guests: cold[t],
+      text: `Table ${label.get(t)} drops from ${before[t].feelsC}°C to ${after[t].feelsC}°C: ${names(cold[t])} would feel the cold.`,
+    })),
+    ...Object.keys(smoke).sort().map((t) => ({
+      kind: 'smoke', table: t, guests: smoke[t], text: `Angithi smoke reaches table ${label.get(t)}: ${names(smoke[t])} (asthma).`,
+    })),
+  ]
 }
 
 function angleBetween(a: number, b: number) { const d = Math.abs((a - b) % 360); return Math.min(d, 360 - d) }
@@ -281,16 +337,35 @@ function mockReasons(planned: Conditions, now: Conditions) {
   return out
 }
 
-async function mockWatchCheck(hour: number): Promise<WatchCheck> {
+async function mockWatchCheck(hour: number, whatIf?: WhatIf): Promise<WatchCheck> {
   const v = await mockState()
   const wx = await mockForecast()
   const planned = v.event.weather?.planned ?? wx.planned
-  const h = wx.hours.find((x) => x.hour === hour)
+  const raw = wx.hours.find((x) => x.hour === hour)
   await sleep(1300)
-  if (!h) return { changed: false, hour, reasons: [], impact: [], text: `No forecast for ${hourLabel(hour)} yet.`, jobId: null, log: mockWatch.log ?? [] }
+  if (!raw) return { changed: false, hour, reasons: [], impact: [], text: `No forecast for ${hourLabel(hour)} yet.`, jobId: null, log: mockWatch.log ?? [] }
+  // a drill bends that hour of the forecast: colder, or the wind swings round
+  const h = { ...raw }
+  let drill: string | undefined
+  if (whatIf) {
+    const parts: string[] = []
+    if (whatIf.deltaC != null) {
+      if (whatIf.deltaC < -10 || whatIf.deltaC > 10) throw new ApiError(400, 'deltaC must be between -10 and 10')
+      h.feelsC = r1(h.feelsC + whatIf.deltaC); h.tempC = r1(h.tempC + whatIf.deltaC)
+      parts.push(`${Math.abs(whatIf.deltaC)}°C ${whatIf.deltaC < 0 ? 'colder' : 'warmer'} than forecast`)
+    }
+    if (whatIf.windFromDeg != null) {
+      const deg = ((whatIf.windFromDeg % 360) + 360) % 360
+      const kmh = whatIf.windKmh ?? Math.max(h.windKmh, 6)
+      h.windFromDeg = Math.round(deg); h.windKmh = r1(kmh)
+      parts.push(`wind ${COMPASS[Math.floor((deg + 22.5) / 45) % 8]} at ${kmh} km/h`)
+    }
+    if (!parts.length) throw new ApiError(400, 'Say what to change: deltaC and/or windFromDeg')
+    drill = `Drill (${parts.join(', ')})`
+  }
   const now = conditionsAt(h)
   const reasons = mockReasons(planned, now)
-  const impact = mockColdImpact(v, now.ambientC - planned.ambientC)
+  const impact = mockImpact(v, now)
   const changed = reasons.length > 0 && impact.length > 0
   // the recorded responses give the shape (fog etc.); who is affected is worked out on the current plan
   const res = clone(await loadJson<WatchCheck>(hour <= 22 ? 'watch_check_22.json' : 'watch_check_23.json'))
@@ -301,24 +376,32 @@ async function mockWatchCheck(hour: number): Promise<WatchCheck> {
     const n = impact.reduce((k, x) => k + x.guests.length, 0)
     res.summary = `${when} check: ${reasons.map((r) => r.text).join(' ')} ${n} guest${n === 1 ? '' : 's'} affected, re-seating them.`
     if (!mockAfterWatch) mockAfterWatch = await loadJson<EventView>('event_after_night_watch.json')
-    // the venue now assumes the colder hour (plan goes stale) and a minimal-move re-seat starts
+    // the venue now assumes that hour (plan goes stale) and a minimal-move re-seat starts
     const drop = planned.ambientC - now.ambientC
+    const why = drop >= 2 ? `It will feel ${drop.toFixed(1)}°C colder by ${when}` : `The wind turns ${now.wind.label} by ${when}`
+    if (drill) res.summary = `${drill}: ${res.summary}`
     mockApplyConditions(v, now)
     const summary = res.summary
-    res.jobId = mockStartJob('repair', () => mockFinishWatch(v, impact, summary, drop, when))
+    res.jobId = mockStartJob('repair', () => mockFinishWatch(v, impact, summary, why))
   } else if (reasons.length) {
     res.text = `${when}: ${reasons.map((r) => r.text).join(' ')} Nobody vulnerable is affected, so the plan stays.`
   } else {
     res.text = `${when}: feels like ${now.ambientC}°C, wind ${now.wind.label}. The plan still holds.`
   }
-  const entry: WatchLogEntry = { at: istNow(), source: 'manual check', hour, changed, jobId: res.jobId, text: res.summary || res.text || '' }
+  if (drill) {
+    res.drill = drill
+    if (res.text) res.text = `${drill}: ${res.text}`
+  } else {
+    delete res.drill
+  }
+  const entry: WatchLogEntry = { at: istNow(), source: drill ? 'what-if drill' : 'manual check', hour, changed, jobId: res.jobId, text: res.summary || res.text || '' }
   mockWatch = { ...mockWatch, log: [...(mockWatch.log ?? []), entry] }
   res.log = clone(mockWatch.log ?? [])
   return res
 }
 
 /** The offline stand-in for the minimal-move repair: swap each affected family somewhere still cozy. */
-function mockFinishWatch(v: EventView, impact: WatchImpact[], summary: string, drop: number, when: string) {
+function mockFinishWatch(v: EventView, impact: WatchImpact[], summary: string, why: string) {
   const plan = v.plan
   if (!plan) return
   const ev = v.event
@@ -341,7 +424,7 @@ function mockFinishWatch(v: EventView, impact: WatchImpact[], summary: string, d
   const tl = (id: string) => ev.venue.tables.find((t) => t.id === id)?.label ?? id
   const story = swapped.map((x) => `${hhLabel.get(x.hh) ?? 'one family'} moves to the warmer Table ${tl(x.to)} and ${hhLabel.get(x.partner) ?? 'another family'} takes Table ${tl(x.from)}`).join('; ')
   if (story) {
-    v.plan.narrative = `It will feel ${drop.toFixed(1)}°C colder by ${when}, so ${story}. ${warm ? `${warm.value === warm.total ? `All ${warm.total}` : `${warm.value} of ${warm.total}`} elders and infants stay at cozy tables, and everyone` : 'Everyone'} else keeps their seat.`
+    v.plan.narrative = `${why}, so ${story}. ${warm ? `${warm.value === warm.total ? `All ${warm.total}` : `${warm.value} of ${warm.total}`} elders and infants stay at cozy tables, and everyone` : 'Everyone'} else keeps their seat.`
   }
 }
 
@@ -354,6 +437,10 @@ let mockHeaterPlan: HeaterPlan | null = null
 
 async function mockHeatersPlan(price: number, maxHeaters?: number): Promise<HeaterPlan> {
   const v = await mockState()
+  if (mockCustomVenue) {
+    await sleep(600)
+    throw new ApiError(400, 'The offline demo can only size heaters for the demo lawn. With the live API it works on your own venue too.')
+  }
   if (!mockHeaterPlan) mockHeaterPlan = await loadJson<HeaterPlan>('heaters_plan.json')
   const hp = clone(mockHeaterPlan)
   await sleep(2600)
@@ -428,34 +515,265 @@ function mockApplyInbox(v: EventView, changes: InboxChange[]) {
     }
   }
   ev.version += 1
+  const newly = plan ? mockSeatGroups(v, added) : []
+  return { summary: parts.join('; '), newly }
+}
+
+/** Seat whole families in free seats: next to their own family if there's room, somewhere cozy for elders and babies. */
+function mockSeatGroups(v: EventView, groups: { ids: string[]; household: string }[]): string[] {
+  const plan = v.plan!
+  const ev = v.event
+  const m = v.derived.tableMetrics
   const newly: string[] = []
-  if (plan) {
-    const m = v.derived.tableMetrics
-    const used: Record<string, number> = {}
-    for (const t of Object.values(plan.assignment)) used[t] = (used[t] || 0) + 1
-    const free = (t: { id: string; seats: number }) => t.seats - (used[t.id] || 0)
-    for (const a of added) {
-      const people = a.ids.map((id) => ev.guests.find((g) => g.id === id)!)
-      const vul = people.some(isColdVulnerable)
-      const air = people.some((g) => g.needs.includes('smoke_sensitive'))
-      const wheel = people.some((g) => g.needs.includes('wheelchair'))
-      const famTable = ev.guests.filter((g) => g.household === a.household && g.rsvp === 'yes' && plan.assignment[g.id]).map((g) => plan.assignment[g.id])[0]
-      const home = ev.venue.tables.find((t) => t.id === famTable)
-      const fits = ev.venue.tables.filter((t) => free(t) >= people.length && (!wheel || t.wheelchairSlots > 0) && (!air || m[t.id].smoke < SMOKE_LIMIT))
-      const score = (t: { id: string; x: number; y: number }) => (t.id === famTable ? 1000 : 0) + (vul && m[t.id].feelsC >= COZY_C ? 100 : 0)
-        - (home ? Math.hypot(t.x - home.x, t.y - home.y) : 0) + m[t.id].feelsC / 10
-      const pick = fits.sort((x, y) => score(y) - score(x))[0]
-      if (!pick) continue
-      const unit = ev.guests.find((g) => g.household === a.household && plan.unitOfGuest[g.id])
-      for (const id of a.ids) {
-        plan.assignment[id] = pick.id
-        used[pick.id] = (used[pick.id] || 0) + 1
-        plan.unitOfGuest[id] = (unit && plan.unitOfGuest[unit.id]) || `U-${a.household}`
-        newly.push(id)
+  const used: Record<string, number> = {}
+  for (const t of Object.values(plan.assignment)) used[t] = (used[t] || 0) + 1
+  const free = (t: { id: string; seats: number }) => t.seats - (used[t.id] || 0)
+  for (const a of groups) {
+    const people = a.ids.map((id) => ev.guests.find((g) => g.id === id)!)
+    const vul = people.some(isColdVulnerable)
+    const air = people.some((g) => g.needs.includes('smoke_sensitive'))
+    const wheel = people.some((g) => g.needs.includes('wheelchair'))
+    const famTable = ev.guests.filter((g) => g.household === a.household && g.rsvp === 'yes' && plan.assignment[g.id] && !a.ids.includes(g.id)).map((g) => plan.assignment[g.id])[0]
+    const home = ev.venue.tables.find((t) => t.id === famTable)
+    const fits = ev.venue.tables.filter((t) => free(t) >= people.length && (!wheel || t.wheelchairSlots > 0) && (!air || m[t.id].smoke < SMOKE_LIMIT))
+    const score = (t: { id: string; x: number; y: number }) => (t.id === famTable ? 1000 : 0) + (vul && m[t.id].feelsC >= COZY_C ? 100 : 0)
+      - (home ? Math.hypot(t.x - home.x, t.y - home.y) : 0) + m[t.id].feelsC / 10
+    let pick = fits.sort((x, y) => score(y) - score(x))[0]
+    const unit = ev.guests.find((g) => g.household === a.household && plan.unitOfGuest[g.id])
+    for (const id of a.ids) {
+      // a family too big for any one table's free seats: fill the emptiest tables one by one
+      if (!pick || free(pick) < 1) pick = [...ev.venue.tables].filter((t) => free(t) > 0).sort((x, y) => free(y) - free(x))[0]
+      if (!pick) break
+      plan.assignment[id] = pick.id
+      used[pick.id] = (used[pick.id] || 0) + 1
+      plan.unitOfGuest[id] = (unit && plan.unitOfGuest[unit.id]) || `U-${a.household}`
+      newly.push(id)
+    }
+  }
+  return newly
+}
+
+// --- Venue from a photo + escort help (mock) -----------------------------------------------
+
+/** true once the offline demo is running on a venue read from a photo (not the demo lawn) */
+let mockCustomVenue = false
+
+async function mockAiVenue(b: { name?: string; widthM?: number; heightM?: number }): Promise<VenueFromPhoto> {
+  const r = clone(await loadJson<VenueFromPhoto>('venue_from_photo.json'))
+  await sleep(3200)
+  if (b.name) r.venue.name = b.name
+  const W = b.widthM || r.venue.width, H = b.heightM || r.venue.height
+  if (W !== r.venue.width || H !== r.venue.height) {
+    // the host says the lawn is a different size than drawn: stretch the layout to fit
+    const kx = W / r.venue.width, ky = H / r.venue.height
+    const k1 = (x: number) => Math.round(x * 10) / 10
+    r.venue.tables = r.venue.tables.map((t) => ({ ...t, x: k1(t.x * kx), y: k1(t.y * ky) }))
+    r.venue.features = r.venue.features.map((f) => ('w' in f
+      ? { ...f, x: k1(f.x * kx), y: k1(f.y * ky), w: k1(f.w * kx), h: k1(f.h * ky) }
+      : { ...f, x: k1(f.x * kx), y: k1(f.y * ky) }))
+    r.venue.width = W; r.venue.height = H
+    r.derived = deriveClimate(r.venue)
+  }
+  return r
+}
+
+async function mockCreateFromPhoto(b: { venue: Venue; name?: string; place?: string; date?: string }): Promise<{ id: string }> {
+  const base = clone(await loadJson<EventView>('event.json'))
+  mockPlan0 = clone(base.plan)
+  const id = `ev_${Array.from({ length: 8 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`
+  const date = b.date || '2026-12-23'
+  const ev = base.event
+  Object.assign(ev, { id, name: b.name || 'Our winter wedding', subtitle: `Reception · ${date} · 7 pm onwards`, isSample: false, version: 1 })
+  ev.venue = { ...clone(b.venue), nightOf: date }
+  delete ev.venue.location            // no geocoding offline, so no forecast for Night Watch
+  ev.weather = { date, startHour: 19, endHour: 23, planHour: 21 }
+  // the demo families come along; their VIP pins move to this venue's front tables
+  const vip = ev.venue.tables.filter((t) => t.vip).map((t) => t.id)
+  const front = vip.length ? vip : ev.venue.tables.slice(0, 2).map((t) => t.id)
+  ev.rules.filter((r) => r.type === 'pin').forEach((r, i) => { if (r.type === 'pin') r.table = front[i % front.length] })
+  base.derived = deriveClimate(ev.venue)
+  base.plan = null
+  base.scenarios = base.scenarios.filter((x) => x.id !== 'late-guptas')
+  mockView = base
+  mockCustomVenue = true
+  mockPlans = []
+  mockWatch = { enabled: false, schedule: null, alertsTo: null, alertsNote: null, log: [] }
+  await sleep(700)
+  return { id }
+}
+
+const CARD_WEIGHT: Record<string, number> = { seated: 3, warm: 3, feuds: 3, wheelchair: 3, smoke: 2, hearing: 1, wishes: 2, harmony: 1 }
+
+/** Offline stand-in for the optimiser on a new venue: families together, elders warm, wheelchairs on the path, feuds apart. */
+function mockGreedySeat(v: EventView): Plan {
+  const ev = v.event
+  const m = v.derived.tableMetrics
+  const tables = ev.venue.tables
+  const tmap = new Map(tables.map((t) => [t.id, t]))
+  const attending = ev.guests.filter((g) => g.rsvp === 'yes')
+  const byHH = new Map<string, Guest[]>()
+  for (const g of attending) byHH.set(g.household, [...(byHH.get(g.household) ?? []), g])
+  const hhOf = new Map(attending.map((g) => [g.id, g.household]))
+  const pin = new Map<string, string>()
+  const apart: { a: Set<string>; b: Set<string>; min: number }[] = []
+  for (const r of ev.rules) {
+    if (r.enabled === false) continue
+    if (r.type === 'pin') r.who.forEach((id) => { const h = hhOf.get(id); if (h && tmap.has(r.table)) pin.set(h, r.table) })
+    if (r.type === 'apart') apart.push({ a: new Set(r.a.map((id) => hhOf.get(id)!).filter(Boolean)), b: new Set(r.b.map((id) => hhOf.get(id)!).filter(Boolean)), min: r.minMeters })
+  }
+  const free = new Map(tables.map((t) => [t.id, t.seats]))
+  const wc = new Map(tables.map((t) => [t.id, t.wheelchairSlots]))
+  const sidesAt = new Map<string, Set<string>>()
+  const placedAt = new Map<string, string>()
+  const assignment: Record<string, string> = {}
+  const dist = (x: string, y: string) => { const p = tmap.get(x)!, q = tmap.get(y)!; return Math.hypot(p.x - q.x, p.y - q.y) }
+  const rank = (mem: Guest[], h: string) => (pin.has(h) ? 0 : mem.some((g) => g.needs.includes('wheelchair')) ? 1 : mem.some(isColdVulnerable) ? 2 : 3)
+  const order = [...byHH.entries()].sort(([ha, a], [hb, b]) => rank(a, ha) - rank(b, hb) || b.length - a.length)
+  for (const [h, mem] of order) {
+    const needWc = mem.filter((g) => g.needs.includes('wheelchair')).length
+    const vul = mem.some(isColdVulnerable)
+    const air = mem.some((g) => g.needs.includes('smoke_sensitive'))
+    const kids = mem.some((g) => g.age === 'child' || g.age === 'infant')
+    const ok = (tid: string, strict: boolean) => {
+      if ((free.get(tid) ?? 0) < mem.length || (wc.get(tid) ?? 0) < needWc) return false
+      if (!strict) return true
+      if (air && m[tid].smoke >= SMOKE_LIMIT) return false
+      if (kids && m[tid].nearestHeat.id?.startsWith('A') && m[tid].nearestHeat.m < 4) return false
+      return apart.every((r) => {
+        const other = r.a.has(h) ? r.b : r.b.has(h) ? r.a : null
+        return !other || [...other].every((o) => !placedAt.has(o) || dist(tid, placedAt.get(o)!) >= r.min)
+      })
+    }
+    let cands = tables.map((t) => t.id).filter((tid) => ok(tid, true))
+    if (!cands.length) cands = tables.map((t) => t.id).filter((tid) => ok(tid, false))
+    const pinned = pin.get(h)
+    let pick = pinned && cands.includes(pinned) ? pinned : null
+    if (!pick && cands.length) {
+      const side = mem[0].side
+      const score = (tid: string) => (vul ? m[tid].feelsC * 10 : -(free.get(tid)! - mem.length))
+        + (sidesAt.get(tid)?.has(side) ? 3 : sidesAt.get(tid)?.size ? -3 : 0) - (!vul && m[tid].feelsC >= COZY_C ? 2 : 0)
+      pick = cands.sort((x, y) => score(y) - score(x))[0]
+    }
+    if (pick) {
+      for (const g of mem) assignment[g.id] = pick
+      free.set(pick, free.get(pick)! - mem.length)
+      wc.set(pick, (wc.get(pick) ?? 0) - needWc)
+      sidesAt.set(pick, new Set([...(sidesAt.get(pick) ?? []), mem[0].side]))
+      placedAt.set(h, pick)
+    } else {
+      // no table fits the whole family: split it over the emptiest tables
+      for (const g of mem) {
+        const t = [...free.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0]
+        if (!t) break
+        assignment[g.id] = t[0]; free.set(t[0], t[1] - 1)
+        placedAt.set(h, t[0])
       }
     }
   }
-  return { summary: parts.join('; '), newly }
+  const base = clone(mockPlan0!)
+  const e = base.evaluation
+  e.tables = Object.fromEntries(tables.map((t) => {
+    const gs = attending.filter((g) => assignment[g.id] === t.id)
+    return [t.id, { guests: gs.map((g) => g.id), used: gs.length, seats: t.seats, feelsC: m[t.id].feelsC, band: m[t.id].band,
+      smoke: m[t.id].smoke >= SMOKE_LIMIT, sides: [...new Set(gs.map((g) => g.side))] }]
+  }))
+  e.reasons = {}; e.rules = {}; e.violations = []
+  const plan: Plan = { ...base, version: 1, mode: 'fresh', status: 'FEASIBLE', gapPct: 3.1, solveMs: 2900, assignment, moves: [], newlySeated: [],
+    changeSummary: null, eventVersion: ev.version, createdAt: new Date().toISOString() }
+  v.plan = plan
+  mockRescore(v)
+  const seatedTo = (g: Guest) => assignment[g.id]
+  const frac = (xs: Guest[], good: (g: Guest) => boolean) => [xs.filter(good).length, xs.length] as const
+  const wcG = attending.filter((g) => g.needs.includes('wheelchair'))
+  const hear = attending.filter((g) => g.needs.includes('hearing'))
+  const feudsOk = apart.filter((r) => [...r.a].every((x) => [...r.b].every((y) => !placedAt.has(x) || !placedAt.has(y) || dist(placedAt.get(x)!, placedAt.get(y)!) >= r.min))).length
+  const used = tables.filter((t) => e.tables[t.id].used > 0)
+  for (const c of e.cards) {
+    if (c.key === 'wheelchair') [c.value, c.total] = frac(wcG, (g) => !!seatedTo(g) && tmap.get(seatedTo(g))!.wheelchairSlots > 0)
+    if (c.key === 'hearing') [c.value, c.total] = frac(hear, (g) => !!seatedTo(g) && m[seatedTo(g)].noise < 0.45)
+    if (c.key === 'feuds') { c.value = feudsOk; c.total = apart.length }
+    if (c.key === 'harmony') { c.value = used.filter((t) => e.tables[t.id].sides.length === 1).length; c.total = used.length }
+  }
+  let wsum = 0, tot = 0
+  for (const c of e.cards) { const w = CARD_WEIGHT[c.key] ?? 1; wsum += w; tot += w * (c.total ? c.value / c.total : 1) }
+  e.score = Math.round((100 * tot) / wsum)
+  const warm = e.cards.find((c) => c.key === 'warm')
+  plan.narrative = `Everyone has a seat at ${ev.venue.name}. ${warm ? `${warm.value === warm.total ? `All ${warm.total}` : `${warm.value} of ${warm.total}`} elders and babies are at cozy tables, ` : ''}${feudsOk === apart.length ? 'every feud is kept apart' : `${feudsOk} of ${apart.length} feuds are kept apart`} and families sit together.`
+  return plan
+}
+
+const HELP_KEY = 'baithak-offline-help'
+const HELP_LABEL: Record<HelpKind, string> = { wheelchair: 'Wheelchair escort', walker: 'Arm to lean on', elder: 'Help for an elder', other: 'Needs a hand' }
+
+function helpStore(): Record<string, HelpRequest[]> {
+  try { return JSON.parse(localStorage.getItem(HELP_KEY) || '{}') as Record<string, HelpRequest[]> } catch { return {} }
+}
+function saveHelp(st: Record<string, HelpRequest[]>) {
+  try { localStorage.setItem(HELP_KEY, JSON.stringify(st)) } catch { /* private mode: memory only */ }
+}
+const istIso = (msAgo = 0) => `${new Date(Date.now() - msAgo + 5.5 * 3600_000).toISOString().slice(0, 19)}+05:30`
+
+/** Requests live in localStorage, so find-my-seat in one tab and the volunteer queue in another see the same list. */
+async function mockHelpList(eid: string): Promise<HelpRequest[]> {
+  const st = helpStore()
+  if (!st[eid]) {
+    // the demo lawn starts with two requests already in, as if the night were under way
+    const seed = mockCustomVenue ? [] : (await loadJson<HelpQueue>('help_queue.json')).requests
+    st[eid] = seed.map((r, i) => ({ ...r, createdAt: istIso((7 - i * 3) * 60_000), updatedAt: r.updatedAt ? istIso(2 * 60_000) : null }))
+    saveHelp(st)
+  }
+  return st[eid]
+}
+
+async function mockHelpRequest(eid: string, guestId: string, kind: HelpKind, note: string): Promise<HelpRequest> {
+  const v = await mockState()
+  const g = v.event.guests.find((x) => x.id === guestId && x.rsvp === 'yes')
+  if (!g) throw new ApiError(400, 'Guest not found')
+  const list = await mockHelpList(eid)
+  const open = list.find((r) => r.guestId === guestId && r.status !== 'done')
+  await sleep(500)
+  if (open) return open
+  const tid = v.plan?.assignment[guestId]
+  const t = v.event.venue.tables.find((x) => x.id === tid)
+  const now = istIso()
+  const req: HelpRequest = {
+    id: `${now.slice(11, 19).replace(/:/g, '')}${Math.floor(Math.random() * 65536).toString(16).padStart(4, '0')}`,
+    guestId, name: g.name, relation: g.relation, needs: g.needs, kind, label: HELP_LABEL[kind], note: note.slice(0, 140),
+    table: t ? { id: t.id, label: t.label, x: t.x, y: t.y } : null, status: 'open', createdAt: now, updatedAt: null, by: null,
+  }
+  const st = helpStore()
+  st[eid] = [...(st[eid] ?? list), req]
+  saveHelp(st)
+  return req
+}
+
+async function mockHelpQueue(eid: string): Promise<HelpQueue> {
+  const v = await mockState()
+  const order: Record<HelpStatus, number> = { open: 0, on_the_way: 1, done: 2 }
+  const requests = [...(await mockHelpList(eid))].sort((a, b) => order[a.status] - order[b.status] || a.id.localeCompare(b.id))
+  const tables = new Map(v.event.venue.tables.map((t) => [t.id, t]))
+  const expected = v.event.guests
+    .filter((g) => g.rsvp === 'yes' && g.needs.some((n) => n === 'wheelchair' || n === 'walker'))
+    .map((g) => {
+      const t = tables.get(v.plan?.assignment[g.id] ?? '')
+      return { guestId: g.id, name: g.name, relation: g.relation, needs: g.needs.filter((n) => ['wheelchair', 'walker', 'hearing'].includes(n)).sort(),
+        table: t ? { id: t.id, label: t.label } : null }
+    })
+    .sort((a, b) => (a.table?.label ?? '999').padStart(3, '0').localeCompare((b.table?.label ?? '999').padStart(3, '0')))
+  const counts = { open: 0, on_the_way: 0, done: 0 }
+  for (const r of requests) counts[r.status]++
+  return { requests, expected, counts }
+}
+
+async function mockHelpUpdate(eid: string, rid: string, status: HelpStatus, by: string): Promise<HelpRequest> {
+  await mockHelpList(eid)
+  const st = helpStore()
+  const r = st[eid]?.find((x) => x.id === rid)
+  if (!r) throw new ApiError(400, 'No such request')
+  Object.assign(r, { status, by: (by || r.by || '').slice(0, 40), updatedAt: istIso() })
+  saveHelp(st)
+  await sleep(250)
+  return r
 }
 
 function applyMockChange(view: EventView, change: ScenarioChange): string {
@@ -599,9 +917,12 @@ export const api = {
   async createSample(): Promise<{ id: string }> {
     if (MOCK) {
       mockView = clone(await loadJson<EventView>('event.json'))
+      mockRescore(mockView)
       mockPlan0 = clone(mockView.plan)
       mockView.plan = null   // a brand-new wedding starts unseated
       mockWatch = { enabled: false, schedule: null, alertsTo: null, alertsNote: null, log: [] }
+      mockCustomVenue = false
+      mockPlans = []
       await sleep(400)
       return { id: mockView.event.id }
     }
@@ -644,10 +965,15 @@ export const api = {
         return { jobId: mockStartJob('repair', () => {
           after.event.rules = v.event.rules
           after.event.policies = v.event.policies
+          // the lawn stays as it is now (heaters moved, forecast hour chosen...)
+          after.event.venue = v.event.venue
+          after.event.weather = v.event.weather
+          after.derived = v.derived
           after.event.version = v.event.version + 1
           if (after.plan) { after.plan.version = (v.plan?.version ?? 1) + 1; after.plan.eventVersion = after.event.version }
           after.scenarios = v.scenarios.filter((s) => s.id !== 'late-guptas')
           mockView = after
+          mockRescore(after)
         }) }
       }
       if (body.mode === 'repair' && body.change) {
@@ -660,6 +986,32 @@ export const api = {
               eventVersion: v.event.version, solveMs: 1380, status: 'OPTIMAL', gapPct: 0, createdAt: new Date().toISOString() }
           }
           if ('id' in change) v.scenarios = v.scenarios.filter((s) => s.id !== (change as Scenario).id)
+        }) }
+      }
+      if (body.mode === 'repair' && v.plan) {
+        return { jobId: mockStartJob('repair', () => {
+          const prev = v.plan!
+          const plan: Plan = { ...prev, assignment: { ...prev.assignment }, unitOfGuest: { ...prev.unitOfGuest }, evaluation: clone(prev.evaluation) }
+          v.plan = plan
+          const unseated = v.event.guests.filter((g) => g.rsvp === 'yes' && !plan.assignment[g.id])
+          const byHH = new Map<string, string[]>()
+          for (const g of unseated) byHH.set(g.household, [...(byHH.get(g.household) ?? []), g.id])
+          const newly = mockSeatGroups(v, [...byHH.entries()].map(([household, ids]) => ({ household, ids })))
+          const { moves } = mockWarmSwaps(v)
+          for (const mv of moves) plan.assignment[mv.guest] = mv.to
+          Object.assign(plan, {
+            version: prev.version + 1, mode: 'repair', status: 'OPTIMAL', gapPct: 0, eventVersion: v.event.version, solveMs: 1650,
+            moves, newlySeated: newly, createdAt: new Date().toISOString(),
+            changeSummary: newly.length ? `Seated ${newly.length} guest${newly.length === 1 ? '' : 's'} who weren't in plan v${prev.version}` : 'Re-seated for the venue as it is now',
+          })
+          mockRescore(v)
+        }) }
+      }
+      if (mockCustomVenue) {
+        return { jobId: mockStartJob('fresh', () => {
+          const prev = v.plan?.version ?? 0
+          const plan = mockGreedySeat(v)
+          plan.version = prev + 1
         }) }
       }
       return { jobId: mockStartJob('fresh', () => {
@@ -695,7 +1047,9 @@ export const api = {
   async savePlan(id: string, assignment: Record<string, string>): Promise<Plan> {
     if (MOCK) {
       const v = await mockState()
+      recordPlan()
       v.plan = { ...v.plan!, assignment: clone(assignment), mode: 'manual', status: 'MANUAL', version: v.plan!.version + 1, moves: [], newlySeated: [], changeSummary: 'Saved by hand' }
+      recordPlan()
       return clone(v.plan)
     }
     return http('PUT', `/events/${encodeURIComponent(id)}/plan`, { assignment })
@@ -741,6 +1095,37 @@ export const api = {
   async ask(id: string, message: string, history: { role: 'user' | 'assistant'; text: string }[]): Promise<AskResult> {
     if (MOCK) return mockAsk(message)
     return http('POST', `/events/${encodeURIComponent(id)}/ask`, { message, history })
+  },
+
+  // --- Venue from a photo ---------------------------------------------------
+
+  /** Amazon Nova reads a tent-house layout sketch or photo into a venue (tables, stage, heaters, gates...). */
+  async aiVenue(body: { image: { format: string; data: string }; name?: string; widthM?: number; heightM?: number }): Promise<VenueFromPhoto> {
+    if (MOCK) return mockAiVenue(body)
+    return http('POST', '/ai/venue', body)
+  },
+
+  /** A new wedding on that venue, with the demo guest list. `place` is geocoded for Night Watch. */
+  async createFromPhoto(body: { venue: Venue; name?: string; place?: string; date?: string }): Promise<{ id: string }> {
+    if (MOCK) return mockCreateFromPhoto(body)
+    return http('POST', '/events', { fromPhoto: true, ...body })
+  },
+
+  // --- Escort help on the night ----------------------------------------------
+
+  async helpRequest(id: string, guestId: string, kind: HelpKind, note = ''): Promise<HelpRequest> {
+    if (MOCK) return mockHelpRequest(id, guestId, kind, note)
+    return http('POST', `/events/${encodeURIComponent(id)}/help`, note ? { guestId, kind, note } : { guestId, kind })
+  },
+
+  async helpQueue(id: string): Promise<HelpQueue> {
+    if (MOCK) return mockHelpQueue(id)
+    return http('GET', `/events/${encodeURIComponent(id)}/help`)
+  },
+
+  async helpUpdate(id: string, requestId: string, status: HelpStatus, by?: string): Promise<HelpRequest> {
+    if (MOCK) return mockHelpUpdate(id, requestId, status, by ?? '')
+    return http('POST', `/events/${encodeURIComponent(id)}/help/${encodeURIComponent(requestId)}`, by ? { status, by } : { status })
   },
 
   // --- Heater planner --------------------------------------------------------
@@ -833,9 +1218,23 @@ export const api = {
   },
 
   /** Run one check now for a night hour. If someone vulnerable is affected, a minimal-move re-seat starts (jobId). */
-  async watchCheck(id: string, hour?: number): Promise<WatchCheck> {
-    if (MOCK) return mockWatchCheck(hour ?? 23)
-    return http('POST', `/events/${encodeURIComponent(id)}/watch/check`, hour == null ? {} : { hour })
+  /** One check for a night hour. With `whatIf` it is a labelled drill: it re-seats for real, and plan history can undo it. */
+  async watchCheck(id: string, hour?: number, whatIf?: WhatIf): Promise<WatchCheck> {
+    if (MOCK) return mockWatchCheck(hour ?? 23, whatIf)
+    return http('POST', `/events/${encodeURIComponent(id)}/watch/check`, { ...(hour == null ? {} : { hour }), ...(whatIf ? { whatIf } : {}) })
+  },
+
+  // --- Plan history / undo ------------------------------------------------------
+
+  async plans(id: string): Promise<{ plans: PlanSummary[] }> {
+    if (MOCK) return mockPlanList()
+    return http('GET', `/events/${encodeURIComponent(id)}/plans`)
+  },
+
+  /** A new plan version with that version's seats, re-scored for the current guest list. */
+  async restorePlan(id: string, version: number): Promise<EventView> {
+    if (MOCK) return mockRestore(version)
+    return http('POST', `/events/${encodeURIComponent(id)}/plans/${version}/restore`)
   },
 }
 

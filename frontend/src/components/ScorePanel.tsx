@@ -17,13 +17,14 @@ export default function ScorePanel({ plan }: { plan: Plan }) {
   const r = 40
   const circ = 2 * Math.PI * r
   const statLine = [
-    `${fmtInt(plan.stats.families)} families`,
-    `${fmtInt(plan.stats.variables)} decisions`,
+    plan.stats?.families ? `${fmtInt(plan.stats.families)} families` : null,
+    plan.stats?.variables ? `${fmtInt(plan.stats.variables)} decisions` : null,
     plan.solveMs ? `solved in ${fmtSecs(plan.solveMs)}` : null,
     plan.portfolio && plan.portfolio.length > 1 ? `best of ${plan.portfolio.length} parallel runs` : null,
   ].filter(Boolean).join(' · ')
   const quality = plan.status === 'OPTIMAL' ? 'proven optimal'
     : plan.status === 'MANUAL' ? 'edited by hand'
+      : plan.status === 'RESTORED' ? (plan.changeSummary ?? 'restored from an earlier version')
       : plan.gapPct <= 5 ? `within ${plan.gapPct.toFixed(1)}% of the proven best`
         : 'stopped at the time limit (not proven optimal)'
   return (

@@ -4,6 +4,8 @@ import Landing from './pages/Landing'
 import Planner from './pages/Planner'
 import FindSeat from './pages/FindSeat'
 import PrintCards from './pages/PrintCards'
+import Ushers from './pages/Ushers'
+import NewWedding from './pages/NewWedding'
 import Logo from './components/Logo'
 
 export default function App() {
@@ -16,7 +18,9 @@ export default function App() {
     case 'landing': return <Landing />
     case 'planner': return <Planner key={route.id} id={route.id} />
     case 'seat': return <FindSeat id={route.id} />
-    case 'print': return <PrintCards id={route.id} />
+    case 'print': return <PrintCards key={route.sheet} id={route.id} sheet={route.sheet} />
+    case 'ushers': return <Ushers id={route.id} />
+    case 'new': return <NewWedding />
     default:
       return (
         <div className="center-page">

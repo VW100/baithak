@@ -9,12 +9,15 @@ export default function DiffBanner({ view, onPickGuest, onClose }: { view: Event
   const tl = new Map(view.event.venue.tables.map((t) => [t.id, t.label]))
   const seated = Object.keys(plan.assignment).length
   const untouched = seated - plan.moves.length - plan.newlySeated.length
+  const headline = plan.changeSummary
+    ?? (plan.newlySeated.length ? `Seated ${plan.newlySeated.length} more guest${plan.newlySeated.length === 1 ? '' : 's'} with minimal moves` : 'Re-seated with minimal moves')
+  const drill = plan.changeSummary?.match(/^Drill \(([^)]*)\):\s*(.*)$/s)
   return (
     <div className="diff-banner">
       <div className="diff-main">
         <span className="diff-spark">✦</span>
         <div>
-          <b>{plan.changeSummary}</b>
+          {drill ? <><span className="pill pill-drill tiny">DRILL</span> <span className="diff-drill">{drill[1]}</span><b className="diff-drill-sum">{drill[2]}</b></> : <b>{headline}</b>}
           <div className="diff-stats">
             {plan.newlySeated.length > 0 && <span className="pill pill-new">+{plan.newlySeated.length} seated</span>}
             <span className="pill pill-move">{fmtInt(plan.moves.length)} moved</span>
