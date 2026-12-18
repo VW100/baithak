@@ -93,8 +93,16 @@ if (WHAT !== 'phones') {
     await click(btn(/Run drill/), 600)
     await until(() => /untouched|plan stays|Nobody vulnerable/.test(document.body.innerText), 90); await wait(2.0)
   })
+  let EID = ''
+  await seg('s5b', async () => {
+    EID = (p.url().match(/ev_[0-9a-f]+/) || [''])[0]
+    await p.goto(`${URL}/#/e/${EID}/live`, { waitUntil: 'networkidle' }); await wait(1.2)
+    await click(p.locator('button.cr-play'), 900)
+    await move(1730, 300, 1500)
+  })
   await seg('s6', async () => {
-    await dismiss()
+    await p.goto(`${URL}/#/e/${EID}`, { waitUntil: 'networkidle' })
+    await p.waitForSelector('.right .tab', { timeout: 30000 }); await wait(0.8)
     await click(p.locator('.right .tab', { hasText: 'Heaters' }), 900); await wait(0.8)
     await click(btn(/Plan heaters|Plan again/), 800)
     await until(() => /fewer than today|in the right spots|fix that|right number/.test(document.body.innerText), 60); await wait(1.2)

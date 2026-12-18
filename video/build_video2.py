@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "assets"
 DOCS = HERE.parent / "docs"
-MAIN = ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]
+MAIN = ["s1", "s2", "s3", "s4", "s5", "s5b", "s6", "s7"]
 LIMIT = 178.0
 F = 30
 

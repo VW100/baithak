@@ -42,14 +42,15 @@ Where it fits: tools like [Weddingkart](https://www.thequint.com/brandstudio/par
 - **Repairs, not redos.** The solver gets a big reward for every guest it leaves alone. Adding the Gupta family (+6, with 88-year-old Bauji in a wheelchair and a 6-month-old) moves one or two small families, and the result is proven optimal.
 - **Shows what it changed.** Every plan is scored next to the usual paper chart (families in list order, front tables first). On the demo that chart leaves 7 elders and babies without a cozy seat, 4 feuds too close and 8 wheelchair users off the paved aisle; Baithak's plan has none of those.
 - **Explains itself.** Click any table to see why each family is there. If two rules can't both be true, it names exactly which ones clash.
-- **Ask Baithak.** A chat agent for the host: "Where is Dadi?", "Do we have enough heaters? Tent wala charges 2500", "Anyone waiting at the gate?", "Bunty can't come".
+- **Ask Baithak.** A chat agent for the host, which you can type or talk to (English or Hindi): "Where is Dadi?", "Do we have enough heaters? Tent wala charges 2500", "Anyone waiting at the gate?", "Bunty can't come".
 
 **On the night**
 - **Night Watch.** Every hour from 5 pm to 2 am, Baithak looks an hour ahead in the forecast. If it will turn colder or the smoke will drift onto someone, it re-seats only the guests who'd be affected and emails the host. You can also rehearse: "what if it's 3°C colder than forecast at 11?" On the demo, that drill catches that the groom's Nani and her 4-month-old grandson would lose their cozy table, and moves just them. It also warns about fog for the drive home.
+- **Control room.** A big-screen view for the wedding night. "Play the night" runs the real forecast hour by hour: the lawn cools, the angithi smoke swings with the wind, and it lists exactly who would feel it and when, with one click to re-seat them. Live panels show the escort queue, the next chai round and fog for the drive home.
 - **Find my seat.** One QR code at the gate. Guests type their name and see their table, who they're sitting with, and the way from the entrance, in English or Hindi. A 🔊 button has Amazon Polly read it out loud in Hindi for elders who can't read small text, and they can share it on WhatsApp.
 - **Send everyone their table.** One page lists every family with a ready WhatsApp message ("Namaste Sharma ji! Your family's table is 12…"), so the host can send seats before the night.
 - **Escort help.** From that same page, a guest (or Dadi's grandson) can ask for a wheelchair escort. Volunteers at the gate get a live queue with the table and the path.
-- **Caterer sheet and chai rounds.** Veg, Jain and non-veg counts per table, and hot drinks sent to the coldest tables first.
+- **Caterer sheet, chai rounds and the shawl desk.** Veg, Jain and non-veg counts per table, hot drinks sent to the coldest tables first, and how many shawls to keep at which tables for the coldest hour.
 
 ## Try it in two minutes
 
@@ -60,7 +61,8 @@ There's also a built-in **✦ Tour** in the planner's top bar that points at eac
 3. **RSVP inbox** (top bar): **Try the demo screenshot**, then **Read messages**, then **Apply & re-seat**.
 4. **Heaters** tab: **Plan heaters**. Click a bar to preview the layout on the map.
 5. Back on the home page: **Plan your own lawn from a photo**, then try the sample sketch.
-6. **Find-my-seat QR**: open it on your phone and ask for an escort, then open the volunteer queue.
+6. **Find-my-seat QR**: open it on your phone, tap 🔊 to hear your table in Hindi, ask for an escort, then open the volunteer queue.
+7. **⋯ → Control room**: press **Play the night**.
 
 ## Where AWS fits
 

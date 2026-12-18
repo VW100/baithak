@@ -7,6 +7,7 @@ const CAPS = {
   s3: ['AWS Step Functions · AWS Lambda', 'Three CP-SAT optimisers race in parallel; the best plan wins'],
   s4: ['Amazon Bedrock · Amazon Nova', 'Reads a WhatsApp screenshot in Hinglish and turns it into seating changes'],
   s5: ['Amazon EventBridge Scheduler · Amazon SNS', 'Night Watch checks the forecast hourly and re-seats only who is affected'],
+  s5b: ['Control room', 'Plays the real forecast hour by hour and shows who would feel it, and when'],
   s6: ['Heater planner', 'Sized for the coldest forecast hour, checked by seating every guest'],
   s7: ['Amazon Nova (vision)', 'A tent-house sketch becomes a venue you can seat'],
 }
