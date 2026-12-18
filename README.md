@@ -17,6 +17,16 @@ Seating is usually done on a printed sheet by one stressed family member. On top
 
 There are good tools for sending invites on WhatsApp, and drag-and-drop seating charts. I couldn't find anything that thinks about the physical night: the cold, the smoke, the distances, the changes after the plan is printed. That's the gap Baithak tries to fill.
 
+## Who it's for
+
+- **The family member holding the seating sheet.** Usually a mama, bua or the bride's brother, doing it on paper the week before. Baithak is free for them: open the demo, swap in your lawn photo and guest list, and seat everyone.
+- **Wedding planners and tent houses.** One tent house sets up dozens of receptions in a season, and the heaters and angithis are theirs. The heater planner and the caterer sheet speak to their costs. A per-wedding fee or a seasonal plan would fit here.
+- **Lawn and farmhouse owners.** The same lawn hosts wedding after wedding, so a layout read once from a photo is reused every time.
+
+Why this season: India has roughly 8–10 million weddings a year, and about 4.6 million of them fall in the 45-day winter peak ([Kotak MF](https://www.kotakmf.com/Information/blogs/indias-fourth-largest-industry-wedding-blitz_), [Ken Research](https://www.kenresearch.com/industry-reports/india-wedding-market)). Many of those receptions are outdoors at night.
+
+Where it fits: tools like [Weddingkart](https://www.thequint.com/brandstudio/partner-weddingkart-ai-wedding-guest-management-india) handle WhatsApp invites and RSVPs, and seating apps like [GuestyList](https://www.capterra.in/software/1097101/GuestyList) do drag-and-drop charts. I couldn't find one that plans for the cold, the smoke and the changes on the night itself.
+
 ## What it does
 
 **Before the wedding**
