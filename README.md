@@ -76,6 +76,14 @@ aws amplifygen3 deploy --prebuilt dist --app baithak
 
 Without `VITE_API_URL` the frontend runs on bundled demo data, which is handy for offline demos.
 
+Tests (engine: hard rules, warmth, repairs, clash explanations):
+
+```bash
+cd backend
+uv venv && uv pip install ortools pytest boto3
+.venv/bin/python -m pytest -q tests
+```
+
 ## Repo map
 
 - `backend/src/baithak/venue.py`: micro-climate model (heat, draught, smoke, noise)
