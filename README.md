@@ -35,11 +35,14 @@ There are good tools for sending invites on WhatsApp, and drag-and-drop seating 
 
 **On the night**
 - **Night Watch.** Every hour from 5 pm to 2 am, Baithak looks an hour ahead in the forecast. If it will turn colder or the smoke will drift onto someone, it re-seats only the guests who'd be affected and emails the host. You can also rehearse: "what if it's 3°C colder than forecast at 11?" On the demo, that drill catches that the groom's Nani and her 4-month-old grandson would lose their cozy table, and moves just them. It also warns about fog for the drive home.
-- **Find my seat.** One QR code at the gate. Guests type their name and see their table, who they're sitting with, and the way from the entrance.
+- **Find my seat.** One QR code at the gate. Guests type their name and see their table, who they're sitting with, and the way from the entrance, in English or Hindi. They can share it on WhatsApp.
+- **Send everyone their table.** One page lists every family with a ready WhatsApp message ("Namaste Sharma ji! Your family's table is 12…"), so the host can send seats before the night.
 - **Escort help.** From that same page, a guest (or Dadi's grandson) can ask for a wheelchair escort. Volunteers at the gate get a live queue with the table and the path.
 - **Caterer sheet and chai rounds.** Veg, Jain and non-veg counts per table, and hot drinks sent to the coldest tables first.
 
 ## Try it in two minutes
+
+There's also a built-in **✦ Tour** in the planner's top bar that points at each of these.
 
 1. Open the live app, then **Open the demo wedding**, then **Seat everyone**. Watch the Step Functions pipeline run, then click on Dadi's table.
 2. **Night watch** tab: run the real check for **11 pm**, then the **3°C colder** drill. The drill finds who would get cold and re-seats just them. Plan history can undo it.
