@@ -69,6 +69,17 @@ def _num(v: Any, lo: float, hi: float, what: str) -> float:
     return float(v)
 
 
+def _whole(v: Any, lo: int, hi: int, what: str) -> int:
+    n = _num(v, lo, hi, what)
+    if n != int(n):
+        raise BadRequest(f"{what} must be a whole number")
+    return int(n)
+
+
+RULE_FEATURES = {"stage", "washroom", "buffet", "dj", "ramp", "heater"}
+AGES = {"adult", "elder", "infant", "child", "teen"}
+
+
 def validate_venue(v: dict[str, Any]) -> None:
     if not isinstance(v, dict):
         raise BadRequest("venue must be an object")
@@ -85,15 +96,19 @@ def validate_venue(v: dict[str, Any]) -> None:
         ids.add(t["id"])
         _num(t.get("x"), 0, W, "table x")
         _num(t.get("y"), 0, H, "table y")
-        _num(t.get("seats"), 1, 30, "table seats")
-        _num(t.get("wheelchairSlots", 0), 0, 6, "wheelchair slots")
+        t["seats"] = _whole(t.get("seats"), 1, 30, "table seats")
+        t["wheelchairSlots"] = _whole(t.get("wheelchairSlots", 0), 0, 6, "wheelchair slots")
         t["label"] = str(t.get("label") or t["id"])[:8]
     feats = v.get("features", [])
     if not isinstance(feats, list) or len(feats) > 200:
         raise BadRequest("up to 200 venue features")
-    for f in feats:
+    fids: set[str] = set()
+    for i, f in enumerate(feats):
         if not isinstance(f, dict) or f.get("type") not in FEATURE_TYPES:
             raise BadRequest("unknown venue feature type")
+        if not isinstance(f.get("id"), str) or not f["id"] or f["id"] in fids:
+            f["id"] = next(c for c in (f"{f['type']}{i + 1}", f"F{i + 1}", f"F{i + 1}x") if c not in fids)
+        fids.add(f["id"])
         _num(f.get("x"), -5, W + 5, "feature x")
         _num(f.get("y"), -5, H + 5, "feature y")
         for k, hi in (("w", W), ("h", H), ("radius", 60), ("strength", 1.5), ("smokeRadius", 40), ("noiseRadius", 60)):
@@ -104,26 +119,52 @@ def validate_venue(v: dict[str, Any]) -> None:
 
 def validate_event(ev: dict[str, Any]) -> None:
     validate_venue(ev["venue"])
-    hids = {h["id"] for h in ev["households"]}
+    for k in ("households", "guests", "rules"):
+        if not isinstance(ev.get(k), list) or not all(isinstance(x, dict) for x in ev[k]):
+            raise BadRequest(f"{k} must be a list of objects")
+    hids: set[str] = set()
+    for h in ev["households"]:
+        if not isinstance(h.get("id"), str) or not h["id"] or h["id"] in hids:
+            raise BadRequest("every family needs a unique id")
+        hids.add(h["id"])
+        h["label"] = str(h.get("label") or h["id"])[:80]
     tids = {t["id"] for t in ev["venue"]["tables"]}
-    gids = set()
+    gids: set[str] = set()
     if len(ev["guests"]) > 1500:
         raise BadRequest("Up to 1500 guests per event")
     for g in ev["guests"]:
         for k in ("id", "name", "household"):
-            if not g.get(k):
+            if not isinstance(g.get(k), str) or not g[k].strip():
                 raise BadRequest(f"Guest missing {k}")
+        if g["id"] in gids:
+            raise BadRequest(f"Two guests share the id {g['id']}")
         if g["household"] not in hids:
             raise BadRequest(f"Guest {g['id']} has unknown household {g['household']}")
+        g["name"] = g["name"].strip()[:80]
         g.setdefault("side", "both")
         g.setdefault("age", "adult")
+        if g["age"] not in AGES:
+            raise BadRequest(f"Guest {g['id']} has an unknown age group")
         g.setdefault("needs", [])
+        if not isinstance(g["needs"], list) or not all(isinstance(n, str) for n in g["needs"]):
+            raise BadRequest(f"Guest {g['id']}: needs must be a list of words")
         g.setdefault("relation", "")
+        g["relation"] = str(g["relation"])[:80]
         g.setdefault("rsvp", "yes")
         gids.add(g["id"])
-    for r in ev["rules"]:
+    rids: set[str] = set()
+    for i, r in enumerate(ev["rules"]):
         if r.get("type") not in ("apart", "together", "near", "far", "pin"):
             raise BadRequest(f"Unknown rule type {r.get('type')}")
+        if not isinstance(r.get("id"), str) or not r["id"] or r["id"] in rids:
+            r["id"] = next(c for c in (f"R{n}" for n in range(i + 1, i + 2000)) if c not in rids
+                           and c not in {x.get("id") for x in ev["rules"]})
+        rids.add(r["id"])
+        r["text"] = str(r.get("text") or f"{r['type']} rule")[:200]
+        if r["type"] in ("near", "far") and r.get("feature") not in RULE_FEATURES:
+            raise BadRequest(f"Rule {r['id']}: near/far needs a feature ({', '.join(sorted(RULE_FEATURES))})")
+        if "minMeters" in r:
+            _num(r["minMeters"], 0, 100, "minMeters")
         for k in ("a", "b", "who"):
             r[k] = [x for x in r.get(k, []) if x in gids] if k in r else r.get(k)
             if r[k] is None:

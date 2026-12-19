@@ -11,14 +11,18 @@ def _next_id(prefix: str, existing: list[str]) -> str:
 
 
 def find_guest(event: dict, match: str) -> dict | None:
-    m = match.strip().lower()
+    """Exact id or name first; a partial name only if it points at exactly one guest."""
+    m = str(match or "").strip().lower()
+    if len(m) < 2:
+        return None
     for g in event["guests"]:
         if g["id"].lower() == m or g["name"].lower() == m:
             return g
-    for g in event["guests"]:
-        if m in g["name"].lower():
-            return g
-    return None
+    hits = [g for g in event["guests"] if m in g["name"].lower()]
+    if len(hits) > 1:
+        raise ValueError(f"{match!r} matches {len(hits)} guests ({', '.join(g['name'] for g in hits[:3])}...); "
+                         "use the full name")
+    return hits[0] if hits else None
 
 
 def apply_change(event: dict, change: dict[str, Any]) -> tuple[dict, str]:

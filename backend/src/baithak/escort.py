@@ -54,7 +54,7 @@ def queue(ev: dict, plan: dict | None) -> dict[str, Any]:
     """Open requests first (oldest first), plus who is likely to need help when they arrive."""
     reqs = store.list_help(ev["id"])
     order = {"open": 0, "on_the_way": 1, "done": 2}
-    reqs.sort(key=lambda r: (order[r["status"]], r["id"]))
+    reqs.sort(key=lambda r: (order[r["status"]], r.get("createdAt", ""), r["id"]))
     assignment = (plan or {}).get("assignment", {})
     tables = {t["id"]: t for t in ev["venue"]["tables"]}
     expected = []

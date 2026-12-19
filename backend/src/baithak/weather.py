@@ -103,7 +103,7 @@ def compare(planned: dict, now: dict) -> list[dict[str, Any]]:
 
 
 def fog_warning(hours: list[dict], end_hour: int) -> dict | None:
-    foggy = [h for h in hours if h["hour"] <= end_hour + 2 and (h.get("visibilityM") or 10_000) < FOG_M]
+    foggy = [h for h in hours if h["hour"] <= end_hour + 2 and (h.get('visibilityM') if h.get('visibilityM') is not None else 10_000) < FOG_M]
     if not foggy:
         return None
     first = foggy[0]

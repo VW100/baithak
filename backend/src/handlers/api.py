@@ -50,6 +50,21 @@ def _load(eid: str) -> tuple[dict, int]:
     return got
 
 
+HOST_ONLY = {"update_event", "solve", "save_plan", "weather_plan", "watch", "watch_check", "heaters_apply",
+             "inbox", "plan_restore"}
+
+
+def _require_host(event: dict, eid: str) -> None:
+    """Changing a wedding needs the key its creator got. The guests' find-my-seat link doesn't carry it."""
+    key = store.get_host_key(eid)
+    if key is None:  # weddings made before keys existed
+        return
+    sent = (event.get("headers") or {}).get("x-host-key", "")
+    if not secrets.compare_digest(str(sent), key):
+        raise HttpError(403, "Only the planner who created this wedding can change it. "
+                             "Open the demo wedding from the home page to get your own copy.")
+
+
 def _view(eid: str) -> dict:
     ev, latest = _load(eid)
     v = service.view(ev, store.get_plan(eid, latest))
@@ -95,6 +110,8 @@ def handler(event: dict, context: Any) -> dict:
         for m, rx, name in ROUTES:
             mt = rx.match(path)
             if m == method and mt:
+                if name in HOST_ONLY:
+                    _require_host(event, mt.group(1))
                 return globals()["r_" + name](event, *mt.groups())
         raise HttpError(404, f"No route for {method} {path}")
     except HttpError as e:
@@ -126,8 +143,9 @@ def r_create_event(event):
         ev = service.event_from_venue(b)
     else:
         ev = service.event_from_body(b)
-    store.put_event(ev)
-    return resp(201, {"id": ev["id"]})
+    key = secrets.token_urlsafe(24)
+    store.put_event(ev, key)
+    return resp(201, {"id": ev["id"], "hostKey": key})
 
 
 def r_get_event(event, eid):
@@ -160,19 +178,30 @@ def r_solve(event, eid):
                 new_ev, summary = changes.apply_many(ev, b["changes"])
             else:
                 new_ev, summary = changes.apply_change(ev, b["change"])
-        except (ValueError, KeyError, TypeError) as e:
+            service.validate_event(new_ev)
+        except service.BadRequest as e:
+            raise HttpError(400, f"Couldn't apply that change: {e}")
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
             raise HttpError(400, f"Couldn't apply that change: {e}")
         new_ev["version"] = ev["version"] + 1
         store.save_event(new_ev, ev["version"])
-        ev = new_ev
+        old_ev, ev = ev, new_ev
         mode = "repair"
+    else:
+        old_ev = None
     if mode == "repair" and not latest:
         mode = "fresh"
     job = f"job-{datetime.utcnow():%H%M%S}-{secrets.token_hex(4)}"
-    sfn.start_execution(stateMachineArn=SM_ARN, name=job, input=json.dumps({
-        "eventId": eid, "jobId": job, "mode": mode, "baselineVersion": latest if mode == "repair" else 0,
-        "changeSummary": summary,
-    }))
+    try:
+        sfn.start_execution(stateMachineArn=SM_ARN, name=job, input=json.dumps({
+            "eventId": eid, "jobId": job, "mode": mode, "baselineVersion": latest if mode == "repair" else 0,
+            "changeSummary": summary,
+        }))
+    except Exception:
+        if old_ev:  # the re-seat never started: take the change back so a retry doesn't apply it twice
+            old_ev["version"] = ev["version"] + 1
+            store.save_event(old_ev, ev["version"])
+        raise
     return resp(202, {"jobId": job})
 
 
@@ -233,8 +262,16 @@ def r_check(event, eid):
 def r_save_plan(event, eid):
     b = _body(event)
     ev, _ = _load(eid)
+    raw = b.get("assignment") or {}
+    if not isinstance(raw, dict):
+        raise HttpError(400, "assignment must map guest ids to table ids")
+    guests = {g["id"] for g in ev["guests"] if g.get("rsvp", "yes") == "yes"}
+    tables = {t["id"] for t in ev["venue"]["tables"]}
+    assignment = {g: t for g, t in raw.items() if g in guests and t in tables}  # drop cancelled guests / old tables
+    if not assignment:
+        raise HttpError(400, "That plan doesn't seat anyone, so there is nothing to save.")
     v = store.next_plan_version(eid)
-    plan = service.make_plan(ev, {"assignment": b.get("assignment") or {}, "status": "MANUAL"},
+    plan = service.make_plan(ev, {"assignment": assignment, "status": "MANUAL"},
                              version=v, mode="manual", change_summary="Hand-edited by the host")
     store.put_plan(eid, plan)
     store.set_latest_plan(eid, v)
@@ -252,7 +289,9 @@ def r_ai_rule(event):
     text = (b.get("text") or "").strip()
     if not text or len(text) > 500:
         raise HttpError(400, "Describe the wish in up to 500 characters")
-    ev, _ = _load(b.get("eventId", ""))
+    eid = str(b.get("eventId", ""))
+    ev, _ = _load(eid)
+    _require_host(event, eid)
     out = nova.parse_rule(ev, text)
     if out["rule"]:
         nums = [int(r["id"][1:]) for r in ev["rules"] if re.fullmatch(r"R\d+", r.get("id", ""))]
@@ -497,7 +536,9 @@ def r_say(event, eid):
     if not g or not plan or g["id"] not in plan["assignment"]:
         raise HttpError(404, "Guest or seat not found")
     tid = plan["assignment"][g["id"]]
-    label = next(t["label"] for t in ev["venue"]["tables"] if t["id"] == tid)
+    label = next((t["label"] for t in ev["venue"]["tables"] if t["id"] == tid), None)
+    if label is None or tid not in plan["evaluation"]["tables"]:
+        raise HttpError(404, "Guest or seat not found")
     band = plan["evaluation"]["tables"][tid]["band"]
     first = re.sub(r"^(Baby|Bauji)\s+", "", g["name"]).split(" ")[0].strip("'")
     if lang == "hi":

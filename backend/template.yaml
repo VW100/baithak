@@ -41,7 +41,7 @@ Resources:
       CorsConfiguration:
         AllowOrigins: ["*"]
         AllowMethods: [GET, POST, PUT, OPTIONS]
-        AllowHeaders: [content-type]
+        AllowHeaders: [content-type, x-host-key]
         MaxAge: 600
       DefaultRouteSettings:
         ThrottlingBurstLimit: 40
@@ -334,9 +334,12 @@ Resources:
                 PK: { S.$: "States.Format('EVENT#{}', $.eventId)" }
                 SK: { S: META }
               UpdateExpression: SET latestPlan = :v
+              ConditionExpression: attribute_not_exists(latestPlan) OR latestPlan < :v
               ExpressionAttributeValues:
                 ":v": { N.$: "States.Format('{}', $.score.planVersion)" }
             ResultPath: null
+            # the host saved or restored a newer plan meanwhile: keep theirs
+            Catch: [{ ErrorEquals: [DynamoDB.ConditionalCheckFailedException], ResultPath: $.publish, Next: Done }]
             Next: Done
           Done:
             Type: Pass

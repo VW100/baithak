@@ -1,6 +1,13 @@
 import { chromium } from 'playwright'
 const URL = 'https://baithak-dfbi9s.amplify.app', API = 'https://0zz4tyksn1.execute-api.ap-southeast-2.amazonaws.com'
-const post = (p, b) => fetch(API + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json())
+// the API only lets the creator of a wedding change it: keep the key POST /events hands back
+const KEYS = {}
+const post = (p, b) => {
+  const eid = (p.match(/ev_[0-9a-f]{8}/) || [])[0]
+  const headers = { 'content-type': 'application/json', ...(KEYS[eid] ? { 'x-host-key': KEYS[eid] } : {}) }
+  return fetch(API + p, { method: 'POST', headers, body: JSON.stringify(b) }).then(r => r.json())
+    .then(d => { if (p === '/events' && d.hostKey) KEYS[d.id] = d.hostKey; return d })
+}
 const { id } = await post('/events', { sample: true }); const { jobId } = await post(`/events/${id}/solve`, { mode: 'fresh' })
 for (let i = 0; i < 90; i++) { const s = await (await fetch(`${API}/jobs/${jobId}`)).json(); if (s.status !== 'RUNNING') break; await new Promise(r => setTimeout(r, 1000)) }
 const b = await chromium.launch(); const errs = []

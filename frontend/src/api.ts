@@ -27,15 +27,33 @@ export class ApiError extends Error {
   }
 }
 
+// Only the device that created a wedding can change it: the API hands it a key once, and the
+// guests' find-my-seat link never carries it.
+const HOST_KEY = 'baithak.hostKey.'
+function hostKeyFor(path: string, body?: unknown): string | null {
+  const eid = path.match(/\/events\/(ev_[0-9a-f]{8})/)?.[1]
+    ?? (body && typeof body === 'object' && 'eventId' in body ? String((body as { eventId: unknown }).eventId) : null)
+  if (!eid) return null
+  try { return localStorage.getItem(HOST_KEY + eid) } catch { return null }
+}
+
 async function http<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['content-type'] = 'application/json'
+  const key = hostKeyFor(path, body)
+  if (key) headers['x-host-key'] = key
   const res = await fetch(`${API_URL}${path}`, {
     method,
-    headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   const text = await res.text()
   let data: unknown = null
   try { data = text ? JSON.parse(text) : null } catch { data = text }
+  if (res.ok && method === 'POST' && path === '/events' && data && typeof data === 'object') {
+    const d = data as { id?: string; hostKey?: string }
+    if (d.id && d.hostKey) { try { localStorage.setItem(HOST_KEY + d.id, d.hostKey) } catch { /* private mode */ } }
+  }
   if (!res.ok) {
     const msg = (data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : null)
       || (data && typeof data === 'object' && 'message' in data ? String((data as { message: unknown }).message) : null)

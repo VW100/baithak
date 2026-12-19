@@ -100,7 +100,13 @@ def run(eid: str, hour: int | None, source: str, what_if: dict[str, Any] | None 
         ev2 = res.pop("event")
         ev2["version"] = ev["version"] + 1
         store.save_event(ev2, ev["version"])
-        job = jobs.start(eid, latest, res["summary"])
+        try:
+            job = jobs.start(eid, latest, res["summary"])
+        except Exception:
+            # put the old conditions back, so the next hourly check still sees the change and retries
+            ev["version"] = ev2["version"] + 1
+            store.save_event(ev, ev2["version"])
+            raise
         _notify(ev2, res)
     else:
         res.pop("event", None)
@@ -153,6 +159,10 @@ def toggle(eid: str, enabled: bool, email: str | None) -> dict[str, Any]:
         st.update({"enabled": False, "schedule": None})
         store.put_watch(eid, st)
         return st
+    if email:
+        email = email.strip()
+        if not EMAIL_RX.match(email) or len(email) > 120:
+            raise ValueError("That email doesn't look right.")
     start, end = _window(ev)
     now = dt.datetime.now(watch.IST)
     if end <= now:
@@ -170,9 +180,6 @@ def toggle(eid: str, enabled: bool, email: str | None) -> dict[str, Any]:
     st.update({"enabled": True, "schedule": {"name": name, "from": spec["StartDate"].isoformat(timespec="minutes"),
                                              "to": end.isoformat(timespec="minutes"), "every": "1 hour"}})
     if email:
-        email = email.strip()
-        if not EMAIL_RX.match(email) or len(email) > 120:
-            raise ValueError("That email doesn't look right.")
         boto3.client("sns").subscribe(
             TopicArn=os.environ["ALERTS_TOPIC_ARN"], Protocol="email", Endpoint=email,
             Attributes={"FilterPolicy": json.dumps({"eventId": [eid]})})

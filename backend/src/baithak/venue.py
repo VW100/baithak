@@ -134,6 +134,7 @@ def table_metrics(venue: dict) -> dict[str, dict[str, Any]]:
 def heat_grid(venue: dict, step: float = 1.0) -> dict[str, Any]:
     """Coarse feels-like grid for the frontend heat-map (row-major, y then x)."""
     w, h = venue["width"], venue["height"]
+    step = max(step, math.ceil(math.sqrt(w * h / 12000)))  # at most ~12k cells, however big the lawn
     nx, ny = int(w / step) + 1, int(h / step) + 1
     vals: list[float] = []
     smoke: list[int] = []

@@ -12,7 +12,14 @@ const WHAT = process.argv[4] || 'all'
 mkdirSync(OUT, { recursive: true })
 const GAP = 0.8
 const CURSOR = readFileSync(new globalThis.URL('./record_main.mjs', import.meta.url), 'utf8').match(/const CURSOR = `([\s\S]*?)`/)[1]
-const post = (p, b) => fetch(API + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json())
+// the API only lets the creator of a wedding change it: keep the key POST /events hands back
+const KEYS = {}
+const post = (p, b) => {
+  const eid = (p.match(/ev_[0-9a-f]{8}/) || [])[0]
+  const headers = { 'content-type': 'application/json', ...(KEYS[eid] ? { 'x-host-key': KEYS[eid] } : {}) }
+  return fetch(API + p, { method: 'POST', headers, body: JSON.stringify(b) }).then(r => r.json())
+    .then(d => { if (p === '/events' && d.hostKey) KEYS[d.id] = d.hostKey; return d })
+}
 const get = (p) => fetch(API + p).then(r => r.json())
 async function waitJob(job) { for (let i = 0; i < 120; i++) { const s = await get(`/jobs/${job}`); if (s.status !== 'RUNNING') return s; await new Promise(r => setTimeout(r, 1000)) } }
 
