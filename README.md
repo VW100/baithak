@@ -92,8 +92,10 @@ The weather comes from Open-Meteo (free, no key).
 5. **Repairs are a separate objective.** The previous plan becomes the starting hint, and every guest who stays put earns a large bonus. During a repair, keeping an elder or baby cozy is worth more than leaving a family of adults where they were.
 6. **Night Watch only acts when someone is hurt.** "It's 3°C colder" isn't enough on its own. It re-seats only if an elder or baby would lose their cozy table, or the smoke would reach an asthmatic guest. Otherwise it logs "the plan holds".
 7. **Heater planner works backwards.** It adds heaters one at a time where they create the most useful warm seats at the coldest forecast hour (minus the safety margin). It checks every option by seating everyone, and recommends the smallest number that leaves nobody chilly. Heaters never go in the wheelchair aisle or next to an angithi.
-8. **Sketches get cleaned up.** Nova places tables roughly right. Then they snap to the rows and columns they clearly belong to, nothing is left sitting on the stage, gates move onto the boundary, and the tables beside the paved path get wheelchair spots.
+8. **Sketches get cleaned up.** Nova places tables roughly right. Then they snap to the rows and columns they clearly belong to, get nudged apart until no two tables' chairs touch, nothing is left on the stage or by the washrooms, gates move onto the boundary, and the tables beside the paved path get wheelchair spots.
 9. **Clashes get explained.** If the model is infeasible, a second pass puts every hard rule behind an assumption and asks CP-SAT for the clashing subset.
+10. **The AI doesn't get the last word.** A wish in plain words comes back as a preview listing exactly who it covers. If a first name is shared ("there are 6 guests called Kamla"), it asks which one. Nova's host summary is checked against the scorecards: if it says "all wishes granted" when one wasn't, it's rewritten or replaced with the plain numbers.
+11. **Only the planner can change a wedding.** Creating a wedding returns a private key that stays in the planner's browser. Every change needs it. The QR link guests scan can only look up seats and ask for help.
 
 ## Run it yourself
 
