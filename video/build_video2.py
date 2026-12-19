@@ -120,7 +120,7 @@ def main() -> None:
     for s in scenes:
         cap = ASSETS / f"cap_{s['id']}.png"
         if cap.exists():
-            st, en = t_cap + 1.2, t_cap + min(7.0, s["out"] - 0.6)
+            st, en = t_cap + 1.2, t_cap + min(4.2 if s["id"] == "s5b" else 7.0, s["out"] - 0.6)
             cap_in.append((cap, st, en))
         t_cap += s["out"]
     cap_base = 8 + len(order)

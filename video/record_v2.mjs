@@ -41,8 +41,20 @@ if (WHAT !== 'phones') {
   const move = (x, y, ms = 700) => p.mouse.move(x, y, { steps: Math.max(6, Math.round(ms / 45)) })
   async function center(loc) { const b = await loc.boundingBox({ timeout: 4000 }); if (!b) throw new Error('no box'); return [b.x + b.width / 2, b.y + b.height / 2] }
   async function click(loc, ms = 650) {
-    try { await loc.scrollIntoViewIfNeeded({ timeout: 4000 }); const [x, y] = await center(loc); await move(x, y, ms); await wait(0.12)
-      await p.mouse.down(); await wait(0.07); await p.mouse.up() } catch (e) { log.errs.push(String(e).slice(0, 160)) }
+    try {
+      await loc.scrollIntoViewIfNeeded({ timeout: 4000 })
+      let [x, y] = await center(loc); await move(x, y, ms)
+      // the page may have shifted while the cursor glided over (images loading, panels opening): re-aim
+      for (let i = 0; i < 4; i++) {
+        await wait(0.12)
+        const [nx, ny] = await center(loc)
+        if (Math.hypot(nx - x, ny - y) < 3) break
+        x = nx; y = ny; await move(x, y, 250)
+      }
+      await loc.waitFor({ state: 'visible', timeout: 4000 })
+      for (let i = 0; i < 40 && !(await loc.isEnabled()); i++) await wait(0.1)
+      await p.mouse.down(); await wait(0.07); await p.mouse.up()
+    } catch (e) { log.errs.push(String(e).slice(0, 160)) }
   }
   async function hover(loc, ms = 700) { try { const [x, y] = await center(loc); await move(x, y, ms) } catch (e) { log.errs.push(String(e).slice(0, 160)) } }
   const btn = (re) => p.locator('button', { hasText: re }).first()
@@ -94,7 +106,7 @@ if (WHAT !== 'phones') {
     await dismiss()
     await click(p.locator('.right .tab', { hasText: 'Night watch' }), 900); await wait(1.2)
     await move(1730, 300, 900); await wait(1.0)
-    await click(p.locator('.right [role="switch"]').first(), 800); await wait(1.5)
+    await click(p.locator('.right .nw-toggle .switch').first(), 800); await wait(1.5)
     // pick the smallest drill that affects someone on today's forecast (dry runs change nothing)
     const eid5 = (p.url().match(/ev_[0-9a-f]{8}/) || [''])[0]
     const hk = await p.evaluate((e) => localStorage.getItem('baithak.hostKey.' + e), eid5)
@@ -105,11 +117,18 @@ if (WHAT !== 'phones') {
         body: JSON.stringify({ hour: c.hour, whatIf: { deltaC: c.deltaC }, dryRun: true }) }).then(r => r.json())
       if ((r.impact || []).length) { pick = { ...c, impact: r.impact }; break }
     }
-    writeFileSync(`${OUT}/drill.json`, JSON.stringify({ hour: pick.hour, deltaC: pick.deltaC, impact: pick.impact }))
     await click(btn(pick.chip), 800); await wait(0.5)
     await click(btn(pick.delta), 700); await wait(0.4)
     await click(btn(/Run drill/), 600)
-    await until(() => /untouched|plan stays|Nobody vulnerable|moved|warmer seat/.test(document.body.innerText), 90); await wait(2.0)
+    // only the Night Watch panel: the inbox scene leaves an "N untouched" banner on the map
+    await until(() => /\buntouched\b|No warmer seat|plan stays|Nobody vulnerable/.test((document.querySelector('.right') || document.body).innerText), 90)
+    try { await p.locator('text=/\\buntouched\\b|No warmer seat/').first().scrollIntoViewIfNeeded({ timeout: 3000 }) } catch {}
+    await wait(2.0)
+    // what actually happened, so the narration never claims more than the screen shows
+    const after = await get(`/events/${eid5}`)
+    const hit = new Set(pick.impact.flatMap(i => i.guests || []))
+    writeFileSync(`${OUT}/drill.json`, JSON.stringify({ hour: pick.hour, deltaC: pick.deltaC, impact: pick.impact,
+      moved: (after.plan?.moves || []).length, stillCold: (after.plan?.stillCold || []).filter(c => hit.has(c.name)).map(c => c.name) }))
   })
   let EID = ''
   await seg('s5b', async () => {
