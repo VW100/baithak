@@ -48,11 +48,15 @@ export default function GuestsPanel({ view, highlightGuest, onPickGuest }: { vie
     }
     return out
   }, [view.event.guests, view.event.households, q, filter])
-  const shown = groups.reduce((n, g) => n + g.guests.length, 0)
+  // count the people who are coming, the same way the filter chips do
+  const coming = groups.reduce((n, g) => n + g.guests.filter((x) => x.rsvp === 'yes').length, 0)
+  const notComing = groups.reduce((n, g) => n + g.guests.filter((x) => x.rsvp !== 'yes').length, 0)
+  const families = groups.filter((g) => g.guests.some((x) => x.rsvp === 'yes')).length
+  const keyPick = (gid: string) => (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPickGuest(gid) } }
 
   return (
     <div className="panel-body">
-      <input className="input" placeholder="Search guests, families, relations…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="input" placeholder="Search guests or families" aria-label="Search guests, families or relations" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="filters">
         {FILTERS.map((f) => (counts[f.key] > 0 || f.key === 'all') && (
           <button key={f.key} className={`chip chip-small${filter === f.key ? ' is-on' : ''}`} onClick={() => setFilter(f.key)}>
@@ -60,18 +64,23 @@ export default function GuestsPanel({ view, highlightGuest, onPickGuest }: { vie
           </button>
         ))}
       </div>
-      <div className="muted small list-count">{fmtInt(shown)} guests in {fmtInt(groups.length)} families</div>
+      <div className="muted small list-count">{fmtInt(coming)} guests in {fmtInt(families)} families{notComing ? ` · ${fmtInt(notComing)} not coming` : ''}</div>
       <div className="glist">
         {groups.map((grp) => {
           const tid = plan?.assignment[grp.guests.find((g) => g.rsvp === 'yes')?.id ?? '']
+          // a one-person "family" named after its only guest: show the name once
+          const solo = grp.guests.length === 1 && grp.guests[0].name === grp.label ? grp.guests[0] : null
           return (
-            <div key={grp.id} className="gfam">
-              <div className="gfam-head" onClick={() => onPickGuest(grp.guests[0].id)}>
+            <div key={grp.id} className={`gfam${solo ? ' is-solo' : ''}${solo && solo.id === highlightGuest ? ' is-hl' : ''}${solo && solo.rsvp !== 'yes' ? ' is-out' : ''}`}>
+              <div className="gfam-head" role="button" tabIndex={0} onClick={() => onPickGuest(grp.guests[0].id)} onKeyDown={keyPick(grp.guests[0].id)}>
                 <span className="side-dot" style={{ background: SIDE_COLOR[grp.side] }} />
                 <span className="gfam-label">{grp.label}</span>
+                {solo?.late && <span className="pill pill-new tiny">late</span>}
+                {solo && solo.rsvp !== 'yes' && <span className="pill tiny">not coming</span>}
+                {solo && <GuestIcons g={solo} />}
                 {tid && <span className="tbl-badge">T{tl.get(tid)}</span>}
               </div>
-              {grp.guests.map((g) => (
+              {!solo && grp.guests.map((g) => (
                 <div key={g.id} className={`grow-item${g.id === highlightGuest ? ' is-hl' : ''}${g.rsvp !== 'yes' ? ' is-out' : ''}`}
                   onClick={() => g.rsvp === 'yes' && onPickGuest(g.id)}>
                   <span className="g-name">{g.name}</span>

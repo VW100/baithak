@@ -58,6 +58,8 @@ async function http<T>(method: string, path: string, body?: unknown): Promise<T>
     const msg = (data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : null)
       || (data && typeof data === 'object' && 'message' in data ? String((data as { message: unknown }).message) : null)
       || `Request failed (${res.status})`
+    // a write from a browser that didn't create this wedding: the planner shows one calm notice for it
+    if (res.status === 403 && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('baithak:forbidden', { detail: msg }))
     throw new ApiError(res.status, msg, data)
   }
   return data as T
@@ -259,6 +261,9 @@ function mockRescore(v: EventView) {
     }
   }
   e.unseated = attending.filter((g) => !plan.assignment[g.id]).map((g) => g.id)
+  const label = new Map(ev.venue.tables.map((t) => [t.id, t.label]))
+  plan.stillCold = seated.filter((g) => isColdVulnerable(g) && feels(g) < COZY_C)
+    .map((g) => ({ guestId: g.id, name: g.name, table: label.get(plan.assignment[g.id]) ?? '', feelsC: feels(g) }))
 }
 
 type Move = { guest: string; from: string; to: string }
@@ -413,13 +418,14 @@ async function mockWatchCheck(hour: number, whatIf?: WhatIf): Promise<WatchCheck
   const when = hourLabel(hour)
   if (changed) {
     const n = impact.reduce((k, x) => k + x.guests.length, 0)
-    res.summary = `${when} check: ${reasons.map((r) => r.text).join(' ')} ${n} guest${n === 1 ? '' : 's'} affected, re-seating them.`
+    res.summary = `${when} check: ${reasons.map((r) => r.text).join(' ')} ${n} guest${n === 1 ? '' : 's'} affected, trying to re-seat them.`
     if (!mockAfterWatch) mockAfterWatch = await loadJson<EventView>('event_after_night_watch.json')
     // the venue now assumes that hour (plan goes stale) and a minimal-move re-seat starts
     const drop = planned.ambientC - now.ambientC
     const why = drop >= 2 ? `It will feel ${drop.toFixed(1)}°C colder by ${when}` : `The wind turns ${now.wind.label} by ${when}`
     if (drill) res.summary = `${drill}: ${res.summary}`
-    mockApplyConditions(v, now)
+    // the same label the server stores on the venue: "Drill (3°C colder than forecast)"
+    mockApplyConditions(v, drill ? { ...now, drill } : now)
     const summary = res.summary
     res.jobId = mockStartJob('repair', () => mockFinishWatch(v, impact, summary, why))
   } else if (reasons.length) {
@@ -863,15 +869,33 @@ async function mockAiRule(text: string): Promise<AiRuleResult> {
   const view = await mockState()
   await sleep(900)
   const lower = text.toLowerCase()
-  const tokens = lower.split(/[^a-z']+/).filter((t) => t.length >= 3)
-  const stop = new Set(['the', 'and', 'keep', 'with', 'near', 'far', 'from', 'away', 'apart', 'sit', 'together', 'should',
-    'not', 'must', 'want', 'wants', 'table', 'next', 'they', 'their', 'family', 'uncle', 'aunty', 'aunt', 'ji', 'two',
-    'please', 'brothers', 'sisters', 'all', 'each', 'other', 'same', 'seat', 'seated', 'close', 'closer', 'mrs', 'shri'])
+  // full names first ("Kamla Devi Sharma" picked from the options), then single words from what's left
   const hits: string[] = []
   const names: string[] = []
+  let rest = lower
+  for (const g of [...view.event.guests].filter((x) => x.rsvp === 'yes').sort((a, b) => b.name.length - a.name.length)) {
+    const full = g.name.toLowerCase()
+    if (full.split(/\s+/).length > 1 && rest.includes(full)) { hits.push(g.id); names.push(g.name); rest = rest.replace(full, ' ') }
+  }
+  const tokens = rest.split(/[^a-z']+/).filter((t) => t.length >= 3)
+  const stop = new Set(['the', 'and', 'keep', 'with', 'near', 'far', 'from', 'away', 'apart', 'sit', 'together', 'should',
+    'not', 'must', 'want', 'wants', 'table', 'next', 'they', 'their', 'family', 'uncle', 'aunty', 'aunt', 'ji', 'two',
+    'please', 'brothers', 'sisters', 'all', 'each', 'other', 'same', 'seat', 'seated', 'close', 'closer', 'mrs', 'shri', 'baby'])
   for (const t of tokens) {
     if (stop.has(t)) continue
-    const g = view.event.guests.find((x) => x.rsvp === 'yes' && x.name.toLowerCase().split(/[\s']+/).includes(t) && !hits.includes(x.id))
+    const all = view.event.guests.filter((x) => x.rsvp === 'yes' && x.name.toLowerCase().split(/[\s']+/).includes(t) && !hits.includes(x.id))
+    // a first name several guests share: ask which one, like the live parser does (surnames name a family, so they don't count)
+    const firsts = all.filter((x) => x.name.toLowerCase().split(/[\s']+/)[0] === t)
+    if (firsts.length > 1 && new Set(firsts.map((x) => x.household)).size > 1) {
+      const word = t[0].toUpperCase() + t.slice(1)
+      return {
+        rule: null,
+        interpretation: `There are ${firsts.length} guests called ${word}. Which one?`,
+        unresolved: [],
+        options: firsts.slice(0, 6).map((x) => ({ label: `${x.name} (${x.relation})`, text: text.replace(new RegExp(`\\b${t}\\b`, 'i'), x.name) })),
+      }
+    }
+    const g = all[0]
     if (g) { hits.push(g.id); names.push(g.name) }
   }
   const id = rid(view.event.rules)
@@ -881,6 +905,7 @@ async function mockAiRule(text: string): Promise<AiRuleResult> {
       rule: { id, type: 'apart', a: [hits[0]], b: [hits[1]], minMeters: 12, hard: true, text: text.trim() },
       interpretation: `Keep ${names[0]}'s family and ${names[1]}'s family at least 12 m apart (hard rule).`,
       unresolved: [],
+      affects: { a: [names[0]], b: [names[1]], note: 'Their whole families move with them.' },
     }
   }
   const feat = FEATURE_WORDS.find(([re]) => re.test(lower))
@@ -889,6 +914,7 @@ async function mockAiRule(text: string): Promise<AiRuleResult> {
       rule: { id, type: 'near', who: hits, feature: feat[1], hard, text: text.trim() },
       interpretation: `Seat ${names.join(', ')} close to the ${feat[1]}${hard ? ' (hard)' : ' (a wish, not a must)'}.`,
       unresolved: [],
+      affects: { who: names },
     }
   }
   if (hits.length >= 2) {
@@ -896,6 +922,7 @@ async function mockAiRule(text: string): Promise<AiRuleResult> {
       rule: { id, type: 'together', who: hits, hard, text: text.trim() },
       interpretation: `Try to seat ${names.join(', ')} at the same table.`,
       unresolved: [],
+      affects: { who: names },
     }
   }
   return {
@@ -914,6 +941,14 @@ async function mockAsk(message: string): Promise<AskResult> {
   const plan = view.plan
   const metrics = view.derived.tableMetrics
   const tables = view.event.venue.tables
+  if (plan && /re-?seat|reshuffle|redo the (plan|seating)|seat (everyone|them) again/.test(m)) {
+    const { jobId } = await api.solve(view.event.id, { mode: 'repair' })
+    return {
+      reply: 'Re-seating with as few moves as I can. Families stay together, and Dadi keeps her warm spot.',
+      actions: [{ type: 'solve', detail: 'Started a minimal-move re-seat' }],
+      jobId,
+    }
+  }
   if (/cold|chilly|draught|gate|freez/.test(m)) {
     const chilly = tables.filter((t) => metrics[t.id].band === 'chilly')
       .sort((a, b) => metrics[a.id].feelsC - metrics[b.id].feelsC).slice(0, 4)
@@ -1134,6 +1169,10 @@ export const api = {
         })
         if (out.matches.length >= 8) break
       }
+      if (!out.matches.length) {
+        const out_ = event.guests.filter((g) => g.rsvp !== 'yes' && g.name.toLowerCase().includes(needle)).slice(0, 3)
+        if (out_.length) out.notComing = out_.map((g) => ({ name: g.name, relation: g.relation }))
+      }
       await sleep(250)
       return out
     }
@@ -1306,6 +1345,11 @@ export function errorText(e: unknown): string {
   if (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)) return OFFLINE_TEXT
   if (e instanceof Error) return e.message
   return String(e)
+}
+
+/** A link to a wedding that doesn't exist (bad id, deleted, or not an event URL at all). */
+export function isNotFound(e: unknown): boolean {
+  return e instanceof ApiError && (e.status === 404 || /no such event|no route/i.test(e.message))
 }
 
 /** True for the "can't reach the server" message, so pages can offer the offline demo. */

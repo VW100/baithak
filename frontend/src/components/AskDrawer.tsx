@@ -35,7 +35,7 @@ function sayAloud(text: string) {
 }
 const SUGGEST = ['Who is sitting near the side gate?', 'Why is Kamla Devi at her table?', 'How is the plan doing overall?']
 
-export default function AskDrawer({ eventId, onJob }: { eventId: string; onJob: (jobId: string) => void }) {
+export default function AskDrawer({ eventId, onJob }: { eventId: string; onJob: (jobId: string) => Promise<string | null> }) {
   const [open, setOpen] = useState(false)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [text, setText] = useState('')
@@ -61,7 +61,14 @@ export default function AskDrawer({ eventId, onJob }: { eventId: string; onJob: 
       const r = await api.ask(eventId, m, history)
       setMsgs((x) => [...x, { role: 'assistant', text: r.reply, actions: r.actions }])
       if (aloud && canSpeak) sayAloud(r.reply)
-      if (r.jobId) onJob(r.jobId)
+      if (r.jobId) {
+        // the agent started a re-seat: say how it went once it's done
+        onJob(r.jobId).then((done) => {
+          if (!done) return
+          setMsgs((x) => [...x, { role: 'assistant', text: done }])
+          if (aloud && canSpeak) sayAloud(done)
+        }).catch(() => { /* the planner shows the error */ })
+      }
     } catch (e) {
       setMsgs((x) => [...x, { role: 'assistant', text: `Sorry, that didn't work: ${errorText(e)}` }])
     } finally { setBusy(false) }
@@ -152,7 +159,7 @@ export default function AskDrawer({ eventId, onJob }: { eventId: string; onJob: 
               disabled={listening} aria-label={`Voice language: ${micLang === 'hi-IN' ? 'Hindi' : 'English'}. Switch`}>{micLang === 'hi-IN' ? 'हिं' : 'EN'}</button>
           </div>
         )}
-        <input className="input grow" placeholder={listening ? (micLang === 'hi-IN' ? 'बोलिए…' : 'Listening… go ahead') : 'e.g. Move the hostel gang somewhere warmer'} value={text}
+        <input className="input grow" placeholder={listening ? (micLang === 'hi-IN' ? 'बोलिए…' : 'Listening… go ahead') : "e.g. Who's near the side gate?"} value={text}
           aria-label="Your question" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
         <button className="btn btn-small" onClick={() => send()} disabled={busy || !text.trim()}>Send</button>
       </div>

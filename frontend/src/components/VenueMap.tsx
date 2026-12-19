@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { EventView, Guest, Table } from '../types'
 import { heatColor, SIDE_COLOR } from '../lib/colors'
 import { fmtC } from '../lib/format'
-import { fmtKmh, hourLabel } from '../lib/weather'
+import { drillText, fmtKmh, hourLabel } from '../lib/weather'
 import type { HeaterPreview } from './HeaterPlanner'
 import { PAD, VenueBase, VenueDefs } from './VenueBase'
 
@@ -97,7 +97,7 @@ export default function VenueMap(props: Props) {
   }
 
   return (
-    <div className="map-wrap" ref={wrap}>
+    <div className={`map-wrap${heaterPreview ? ' has-preview' : ''}`} ref={wrap}>
       <svg className="venue-svg" viewBox={vb} preserveAspectRatio="xMidYMid meet" onClick={() => onSelectTable(null)} role="img"
         aria-label={`Seating map of ${venue.name}`}>
         <VenueDefs />
@@ -126,6 +126,7 @@ export default function VenueMap(props: Props) {
               onClick={(e) => { e.stopPropagation(); onSelectTable(sel ? null : t.id) }}
               onMouseEnter={(e) => onEnter(e, t.id)} onMouseMove={(e) => onEnter(e, t.id)} onMouseLeave={() => setHover(null)}>
               <circle cx={t.x} cy={t.y} r={seatRadius(t) + 0.75} fill="transparent" />
+              <circle cx={t.x} cy={t.y} r={seatRadius(t) + 1.05} className="tbl-focus" />
               {pulse && <circle cx={t.x} cy={t.y} r={seatRadius(t) + 0.6} className="pulse-ring" />}
               {sel && <circle cx={t.x} cy={t.y} r={seatRadius(t) + 0.8} className="sel-ring" />}
               {Array.from({ length: t.seats }).map((_, i) => {
@@ -211,8 +212,8 @@ export default function VenueMap(props: Props) {
         </div>
       </div>
 
-      <button type="button" className={`map-wind${onWeatherClick ? ' is-link' : ''}`} onClick={onWeatherClick}
-        title={planned ? 'Open Night watch: the hour-by-hour forecast' : `Wind ${wind?.label ?? ''}`}>
+      <button type="button" className={`map-wind${onWeatherClick ? ' is-link' : ''}${planned?.drill ? ' is-drill' : ''}`} onClick={onWeatherClick}
+        title={planned?.drill ? `Drill (${drillText(planned.drill)}): the seating is based on this drill, not the real forecast` : planned ? 'Open Night watch: the hour-by-hour forecast' : `Wind ${wind?.label ?? ''}`}>
         <svg viewBox="-12 -12 24 24" width={34} height={34}>
           <circle r={11} fill="rgba(11,16,32,.7)" stroke="#2c3a5e" />
           <text y={-5.5} textAnchor="middle" className="compass-n">N</text>
@@ -223,7 +224,7 @@ export default function VenueMap(props: Props) {
         <div>
           {planned ? (
             <>
-              <b>Feels {planned.ambientC}°C at {hourLabel(planned.hour)}</b>
+              <b>{planned.drill ? 'Drill · ' : ''}Feels {planned.ambientC}°C at {hourLabel(planned.hour)}</b>
               <span>{planned.wind.label} {fmtKmh(planned.wind.kmh)}</span>
             </>
           ) : (

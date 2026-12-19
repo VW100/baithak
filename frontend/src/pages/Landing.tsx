@@ -59,11 +59,15 @@ function HeroArt() {
       <defs>
         <radialGradient id="hg"><stop offset="0%" stopColor="#ffcf7a" stopOpacity=".8" /><stop offset="100%" stopColor="#ff7a45" stopOpacity="0" /></radialGradient>
         <radialGradient id="cg"><stop offset="0%" stopColor="#5b8def" stopOpacity=".45" /><stop offset="100%" stopColor="#3b6fd8" stopOpacity="0" /></radialGradient>
+        <clipPath id="heroCard"><rect x="6" y="6" width="288" height="248" rx="18" /></clipPath>
       </defs>
       <rect x="6" y="6" width="288" height="248" rx="18" fill="#101a31" stroke="#2c3a5e" />
-      <circle cx="105" cy="100" r="70" fill="url(#hg)" className="heater-glow" />
-      <circle cx="175" cy="175" r="62" fill="url(#hg)" className="heater-glow" style={{ animationDelay: '1s' }} />
-      <circle cx="10" cy="210" r="80" fill="url(#cg)" />
+      {/* the glows stay inside the card's rounded corners */}
+      <g clipPath="url(#heroCard)">
+        <circle cx="105" cy="100" r="70" fill="url(#hg)" className="heater-glow" />
+        <circle cx="175" cy="175" r="62" fill="url(#hg)" className="heater-glow" style={{ animationDelay: '1s' }} />
+        <circle cx="10" cy="210" r="80" fill="url(#cg)" />
+      </g>
       <circle cx="105" cy="100" r="4" fill="#ffcf7a" />
       <circle cx="175" cy="175" r="4" fill="#ffcf7a" />
       {tables.map(([x, y, k], i) => (

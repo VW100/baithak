@@ -72,6 +72,8 @@ export interface Conditions {
   ambientC: number
   wind: Wind
   visibilityM?: number | null
+  /** set when the plan is based on a what-if drill, e.g. "What if it's 3°C colder at 11 pm" */
+  drill?: string
 }
 
 export interface FogWarning { hour: number; visibilityM: number; text: string }
@@ -239,6 +241,8 @@ export interface Plan {
   evaluation: Evaluation
   narrative: string | null
   vsHandMade?: { label: string; score: number; rows: { key: string; label: string; handMade: number; baithak: number }[] }
+  /** elders, babies and cold-sensitive guests whose table still isn't cozy */
+  stillCold?: { guestId: string; name: string; table: string; feelsC: number }[]
   portfolio?: { seed: number; strategy: string; status: string; objective: number | null }[]
 }
 
@@ -300,12 +304,18 @@ export interface SeatLookup {
   event: { name: string; subtitle: string }
   venue: Pick<Venue, 'name' | 'width' | 'height' | 'tables' | 'features'>
   matches: SeatMatch[]
+  /** people who match the name but have said they're not coming */
+  notComing?: { name: string; relation: string }[]
 }
 
 export interface AiRuleResult {
   rule: Rule | null
   interpretation: string
   unresolved: string[]
+  /** who the rule covers, by name */
+  affects?: { a?: string[]; b?: string[]; who?: string[]; note?: string }
+  /** when a name is ambiguous: pick one, and its text becomes the new rule text */
+  options?: { label: string; text: string }[]
 }
 
 export interface AskResult {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Conditions, EventView, HelpQueue, JobStatus, WatchCheck } from '../types'
-import { api, errorText, isOffline, MOCK } from '../api'
+import { api, errorText, isNotFound, isOffline, MOCK } from '../api'
+import NotFoundWedding from '../components/NotFoundWedding'
 import { absoluteUrl, navigate } from '../lib/router'
 import { deriveClimate, SMOKE_LIMIT } from '../lib/climate'
 import { conditionsOf, impactAt, isColdVulnerable, metricsAt, watchWouldAct } from '../lib/impact'
@@ -47,6 +48,7 @@ const minsSince = (iso: string, now: Date) => Math.max(0, Math.round((now.getTim
 export default function ControlRoom({ id }: { id: string }) {
   const [view, setView] = useState<EventView | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [missing, setMissing] = useState(false)
   const [queue, setQueue] = useState<HelpQueue | null>(null)
   const [idx, setIdx] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -76,7 +78,7 @@ export default function ControlRoom({ id }: { id: string }) {
     if (!cur || cur.event.version !== v.event.version || cur.plan?.version !== v.plan?.version || (cur.watch?.log?.length ?? 0) !== (v.watch?.log?.length ?? 0)
       || cur.watch?.enabled !== v.watch?.enabled) setView(v)
     setErr(null)
-  }).catch((e) => alive.current && setErr(errorText(e))), [id])
+  }).catch((e) => { if (alive.current) { setMissing(isNotFound(e)); setErr(errorText(e)) } }), [id])
   const jobRef = useRef(job)
   jobRef.current = job
   useEffect(() => {
@@ -114,8 +116,10 @@ export default function ControlRoom({ id }: { id: string }) {
     }, STEP_MS)
     return () => window.clearInterval(t)
   }, [playing, hours.length])
+  const picked = useRef(false)   // did the host choose an hour, or is it just where the page opened?
   function togglePlay() {
-    if (!playing && idx != null && idx >= hours.length - 1) setIdx(0)
+    if (!playing && (!picked.current || (idx != null && idx >= hours.length - 1))) setIdx(0)
+    picked.current = true
     setPlaying(!playing)
   }
 
@@ -242,8 +246,8 @@ export default function ControlRoom({ id }: { id: string }) {
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.key === ' ' && hours.length) { e.preventDefault(); togglePlay() }
-      if (e.key === 'ArrowRight' && hours.length) { setPlaying(false); setIdx((i) => Math.min(hours.length - 1, (i ?? 0) + 1)) }
-      if (e.key === 'ArrowLeft' && hours.length) { setPlaying(false); setIdx((i) => Math.max(0, (i ?? 0) - 1)) }
+      if (e.key === 'ArrowRight' && hours.length) { picked.current = true; setPlaying(false); setIdx((i) => Math.min(hours.length - 1, (i ?? 0) + 1)) }
+      if (e.key === 'ArrowLeft' && hours.length) { picked.current = true; setPlaying(false); setIdx((i) => Math.max(0, (i ?? 0) - 1)) }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -256,9 +260,11 @@ export default function ControlRoom({ id }: { id: string }) {
     const r = track.current?.getBoundingClientRect()
     if (!r || !hours.length) return
     const i = Math.max(0, Math.min(hours.length - 1, Math.floor(((clientX - r.left) / r.width) * hours.length)))
+    picked.current = true
     setPlaying(false); setIdx(i)
   }
 
+  if (missing && !view) return <NotFoundWedding />
   if (err && !view) {
     return (
       <div className="center-page">
@@ -275,6 +281,7 @@ export default function ControlRoom({ id }: { id: string }) {
   const plan = view.plan
   const fog = w?.fog
   const vis = target?.visibilityM
+  const shownFog = vis != null && vis < 1000
   const active = (queue?.requests ?? []).filter((r) => r.status !== 'done')
     .sort((a, b) => (a.status === b.status ? a.createdAt.localeCompare(b.createdAt) : a.status === 'open' ? -1 : 1))
   const log = [...(view.watch?.log ?? [])].reverse().slice(0, 3)
@@ -292,7 +299,7 @@ export default function ControlRoom({ id }: { id: string }) {
           <h1>{view.event.name}</h1>
         </div>
         <div className="cr-clock" aria-label={`Time in India ${clock.h}:${clock.m} ${clock.ap}`}>
-          <b>{clock.h}<span className="cr-colon">:</span>{clock.m}<small>{clock.ap}</small></b>
+          <b><span className="cr-now">now</span>{clock.h}<span className="cr-colon">:</span>{clock.m}<small>{clock.ap}</small></b>
           <span>{w?.date ? dayLabel(w.date) : view.event.subtitle} · {view.event.venue.name}</span>
         </div>
         <div className="cr-head-actions">
@@ -349,13 +356,19 @@ export default function ControlRoom({ id }: { id: string }) {
           ) : <div className="cr-sub muted">Seat everyone to plan the rounds.</div>}
         </section>
 
-        <section className={`cr-card${fog ? ' is-fog' : ''}`}>
+        <section className={`cr-card${fog || shownFog ? ' is-fog' : ''}`}>
           <div className="cr-card-head"><b>🌫 Fog</b>{fog && <span className="pill tiny pill-blue">from {hourLabel(fog.hour)}</span>}</div>
-          <div className="cr-sub">{fog ? fog.text : 'No fog expected before guests head home.'}</div>
+          <div className="cr-sub">{fog ? fog.text : 'No fog expected while guests are here.'}</div>
+          {shownFog && target && (
+            <div className="cr-sub cr-fog-now">
+              {w && target.hour > w.endHour + 1 ? 'After guests leave: ' : 'At '}<b>{hourLabel(target.hour)}</b>, visibility {fmtVis(target.visibilityM)}
+              {w && target.hour <= w.endHour + 1 ? '. Anyone driving home should leave early.' : '.'}
+            </div>
+          )}
         </section>
       </aside>
 
-      <main className="cr-map">
+      <main className={`cr-map${showDiff ? ' has-diff' : ''}`}>
         <div className="cr-ticker" aria-live="polite">
           {targetCond && (
             <>
@@ -375,12 +388,12 @@ export default function ControlRoom({ id }: { id: string }) {
       <aside className="cr-side cr-right">
         <section className={`cr-card cr-impact${impact.length ? ' is-hit' : ' is-ok'}`}>
           <div className="cr-card-head"><b>Who'd feel it at {targetCond ? hourLabel(targetCond.hour) : '…'}</b></div>
-          {planned && <div className="cr-sub muted">against the plan's {hourLabel(planned.hour)} ({planned.ambientC}°C, {planned.wind.label})</div>}
+          {planned && <div className="cr-sub muted">against {planned.drill ? 'the drill' : 'the plan'}'s {hourLabel(planned.hour)} ({planned.ambientC}°C, {planned.wind.label})</div>}
           {!plan ? (
             <div className="cr-sub">Seat everyone first, then the control room can watch over them.</div>
           ) : impact.length ? (
             <>
-              <div className="cr-impact-big">{affectedPeople} guest{affectedPeople === 1 ? '' : 's'} at {impact.length} table{impact.length === 1 ? '' : 's'}</div>
+              <div className={`cr-impact-big${wouldAct ? '' : ' is-near'}`}>{affectedPeople} guest{affectedPeople === 1 ? '' : 's'} at {impact.length} table{impact.length === 1 ? '' : 's'}{wouldAct ? '' : ' just under 17°C'}</div>
               <ul className="cr-hits">
                 {impact.slice(0, 6).map((x) => (
                   <li key={`${x.kind}-${x.table}`}>
@@ -393,14 +406,21 @@ export default function ControlRoom({ id }: { id: string }) {
                 ))}
               </ul>
               {impact.length > 6 && <div className="cr-sub muted">and {impact.length - 6} more tables</div>}
-              {!job && (
-                <button className="btn cr-run" disabled={checking} onClick={runWatch}>
-                  {checking ? 'Checking…' : `Run Night Watch for ${hourLabel(targetCond!.hour)}`}
-                </button>
+              {wouldAct ? (
+                <>
+                  {!job && (
+                    <button className="btn cr-run" disabled={checking} onClick={runWatch}>
+                      {checking ? 'Checking…' : `Run Night Watch for ${hourLabel(targetCond!.hour)}`}
+                    </button>
+                  )}
+                  <div className="cr-sub muted">Re-seats only the people affected. Undo from plan history.</div>
+                </>
+              ) : (
+                <>
+                  <div className="cr-sub">It's less than 2°C colder than the plan and the wind holds, so Night Watch won't move anyone for this: a shawl or the next chai round will do.</div>
+                  {!job && <button className="btn btn-ghost btn-small" disabled={checking} onClick={runWatch}>{checking ? 'Checking…' : 'Check anyway'}</button>}
+                </>
               )}
-              <div className="cr-sub muted">{wouldAct
-                ? 'Re-seats only the people affected. Undo from plan history.'
-                : 'Less than 2°C colder than planned and the wind holds, so the hourly watch would keep the plan.'}</div>
             </>
           ) : (
             <div className="cr-holds"><span>✓</span>Nobody vulnerable is affected at {targetCond ? hourLabel(targetCond.hour) : 'this hour'}. The plan holds.</div>
@@ -415,11 +435,11 @@ export default function ControlRoom({ id }: { id: string }) {
         {ahead.length > 0 && (
           <section className="cr-card">
             <div className="cr-card-head"><b>🔭 The night ahead</b><span className="muted small">who'd feel each hour</span></div>
-            <div className="cr-ahead" role="group" aria-label="Guests affected at each hour">
+            <div className="cr-ahead" role="group" aria-label="Guests affected at each hour" style={{ gridTemplateColumns: `repeat(${ahead.length}, minmax(0, 1fr))` }}>
               {ahead.map(({ h, hits }, i) => {
                 const n = hits.reduce((k, x) => k + x.guests.length, 0)
                 return (
-                  <button key={h.hour} className={`cr-ahead-h${n ? ' is-hit' : ''}${i === idx ? ' is-on' : ''}`} onClick={() => { setPlaying(false); setIdx(i) }}
+                  <button key={h.hour} className={`cr-ahead-h${n ? ' is-hit' : ''}${i === idx ? ' is-on' : ''}`} onClick={() => { picked.current = true; setPlaying(false); setIdx(i) }}
                     aria-label={`${hourLabel(h.hour)}: ${n ? `${n} guests affected` : 'nobody affected'}`}>
                     <span className="cr-ahead-dot">{n || '✓'}</span>
                     <span className="cr-ahead-t">{hourLabel(h.hour).replace(' ', '')}</span>
@@ -466,7 +486,9 @@ export default function ControlRoom({ id }: { id: string }) {
             <button className="cr-play" onClick={togglePlay} aria-label={playing ? 'Pause the night' : 'Play the night'} aria-pressed={playing}>
               {playing ? <span className="cr-pause" aria-hidden="true"><i /><i /></span> : <span className="cr-tri" aria-hidden="true" />}
             </button>
-            <div className="cr-play-label"><b>Play the night</b><span>{hourLabel(hours[0].hour)} → {hourLabel(hours[hours.length - 1].hour)} · space to play, arrows to step</span></div>
+            <button className="cr-play-label" onClick={togglePlay} tabIndex={-1} aria-hidden="true">
+              <b>{playing ? 'Playing the night' : 'Play the night'}</b><span>{hourLabel(hours[0].hour)} → {hourLabel(hours[hours.length - 1].hour)} · space to play, arrows to step</span>
+            </button>
             <div className="cr-track" ref={track} role="radiogroup" aria-label="Hour of the night"
               onPointerDown={(e) => { dragging.current = true; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); scrubTo(e.clientX) }}
               onPointerMove={(e) => { if (dragging.current) scrubTo(e.clientX) }}
@@ -477,7 +499,7 @@ export default function ControlRoom({ id }: { id: string }) {
                 return (
                   <button key={h.hour} role="radio" aria-checked={i === idx} tabIndex={i === idx ? 0 : -1}
                     className={`cr-hr${i === idx ? ' is-on' : ''}${inWin ? ' in-win' : ''}${h.hour === planned?.hour ? ' is-plan' : ''}`}
-                    aria-label={`${hourLabel(h.hour)}, feels ${h.feelsC}°C`} onClick={() => { setPlaying(false); setIdx(i) }}>
+                    aria-label={`${hourLabel(h.hour)}, feels ${h.feelsC}°C`} onClick={() => { picked.current = true; setPlaying(false); setIdx(i) }}>
                     <span className="cr-hr-temp" style={{ color: heatColor(h.feelsC) }}>{h.feelsC.toFixed(1)}°</span>
                     <span className="cr-hr-bar"><i style={{ height: `${20 + ((h.feelsC - lo) / Math.max(1, hi - lo)) * 80}%`, background: heatColor(h.feelsC) }} /></span>
                     <span className="cr-hr-time">{hourLabel(h.hour)}{h.visibilityM != null && h.visibilityM < 1000 ? ' 🌫' : ''}</span>

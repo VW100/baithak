@@ -51,7 +51,7 @@ export default function RulesPanel({ view, onChangeRules }: Props) {
       <div className="ai-box">
         <div className="eyebrow">Add a rule in plain words · Amazon Nova</div>
         <div className="row gap8">
-          <input className="input grow" placeholder="e.g. Keep the two Bhargava brothers apart" value={text}
+          <input className="input grow" placeholder="e.g. Keep Pappu and Tinku apart" aria-label="A rule in plain words" value={text}
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && parse()} disabled={busy} />
           <button className="btn btn-small" onClick={() => parse()} disabled={busy || !text.trim()}>{busy ? '…' : 'Add'}</button>
         </div>
@@ -74,7 +74,25 @@ export default function RulesPanel({ view, onChangeRules }: Props) {
                 <span className={`pill ${draft.rule.hard ? 'pill-hard' : 'pill-soft'}`}>{draft.rule.hard ? 'HARD' : 'wish'}</span>
               </div>
             )}
-            {draft.unresolved.length > 0 && <div className="small warn">Couldn't find: {draft.unresolved.join(', ')}</div>}
+            {draft.affects && (draft.affects.a?.length || draft.affects.who?.length || draft.affects.note) && (
+              <div className="rule-affects small">
+                {draft.affects.a?.length && draft.affects.b?.length
+                  ? <div>Keeps apart: <b>{draft.affects.a.join(', ')}</b> <span className="muted">↔</span> <b>{draft.affects.b.join(', ')}</b></div>
+                  : draft.affects.who?.length ? <div>Applies to: <b>{draft.affects.who.join(', ')}</b></div> : null}
+                {draft.affects.note && <div className="muted">{draft.affects.note}</div>}
+              </div>
+            )}
+            {draft.options && draft.options.length > 0 && (
+              <div className="rule-options">
+                <span className="small muted">Which one did you mean?</span>
+                <div className="examples">
+                  {draft.options.map((o) => (
+                    <button key={o.label} className="chip chip-small" onClick={() => parse(o.text)} disabled={busy}>{o.label}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {draft.unresolved.length > 0 && !draft.options?.length && <div className="small warn">Couldn't find: {draft.unresolved.join(', ')}</div>}
             <div className="row gap8">
               {draft.rule && <button className="btn btn-small" onClick={add} disabled={busy}>Add rule</button>}
               <button className="btn btn-ghost btn-small" onClick={() => setDraft(null)}>Discard</button>

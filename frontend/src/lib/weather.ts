@@ -1,6 +1,12 @@
 import type { Conditions, EventView, ForecastHour } from '../types'
 
 /** Night-clock hour → "9 pm", "11 pm", "12 am", "1 am" (24 = midnight, 25 = 1 am). */
+/** "Drill (5°C colder than forecast)" -> "5°C colder than forecast"; other labels pass through */
+export function drillText(label: string): string {
+  const m = label.match(/^drill\s*\((.*)\)\s*$/i)
+  return (m ? m[1] : label.replace(/^drill:?\s*/i, '')).trim()
+}
+
 export function hourLabel(hour: number): string {
   const h = ((hour % 24) + 24) % 24
   return `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`

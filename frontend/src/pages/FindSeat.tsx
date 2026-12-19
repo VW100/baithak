@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { HelpKind, HelpRequest, HelpStatus, SeatLookup, SeatMatch } from '../types'
-import { api, errorText } from '../api'
+import { api, errorText, isNotFound } from '../api'
+import NotFoundWedding from '../components/NotFoundWedding'
 import { heatColor } from '../lib/colors'
 import { fmtC } from '../lib/format'
 import { absoluteUrl } from '../lib/router'
@@ -19,12 +20,13 @@ export default function FindSeat({ id }: { id: string }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [pick, setPick] = useState<string | null>(null)
+  const [missing, setMissing] = useState(false)
   const seq = useRef(0)
   useTitle(data ? `${t.findTitle.replace(/^[^!]*!\s*/, '')} · ${data.event.name}` : 'Find your table · Baithak')
 
   useEffect(() => {
     // load the venue/event header even before a search
-    api.seat(id, '').then(setData).catch((e) => setErr(errorText(e)))
+    api.seat(id, '').then(setData).catch((e) => { setMissing(isNotFound(e)); setErr(errorText(e)) })
   }, [id])
 
   useEffect(() => {
@@ -42,6 +44,7 @@ export default function FindSeat({ id }: { id: string }) {
   const matches = q.trim().length >= 2 ? data?.matches ?? [] : []
   const chosen = matches.find((m) => m.guestId === pick) ?? matches[0]
 
+  if (missing && !data) return <NotFoundWedding guest />
   return (
     <div className={`seat-page lang-${lang}`}>
       <div className="seat-topbar"><LangToggle lang={lang} onChange={setLang} /></div>
@@ -61,7 +64,9 @@ export default function FindSeat({ id }: { id: string }) {
         {err && <div className="alert alert-bad small">{err}</div>}
       </div>
       {q.trim().length >= 2 && !busy && matches.length === 0 && (
-        <div className="empty">{t.noMatch}</div>
+        data?.notComing?.length
+          ? <div className="empty seat-notcoming">{data.notComing.slice(0, 2).map((p) => <div key={p.name}>{t.notComing(p.name)}</div>)}</div>
+          : <div className="empty">{t.noMatch}</div>
       )}
       {matches.length > 1 && (
         <div className="seat-matches">

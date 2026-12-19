@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { EventView, Guest } from '../types'
-import { api, errorText } from '../api'
+import { api, errorText, isNotFound } from '../api'
+import NotFoundWedding from '../components/NotFoundWedding'
 import { groupByHousehold, tableGuests } from '../lib/guests'
 import { navigate } from '../lib/router'
 import { fmtC, fmtInt } from '../lib/format'
@@ -10,6 +11,8 @@ import { coldestInWindow, conditionsOf, isColdVulnerable, metricsAt } from '../l
 import { useTitle } from '../lib/title'
 
 type Sheet = 'cards' | 'caterer'
+/** guest-facing words for how warm a table is (no numbers on a table card) */
+const BAND_WORD: Record<string, string> = { cozy: 'Warm spot', okay: 'Comfortable', chilly: 'Keep a shawl' }
 
 interface Row {
   id: string; label: string; guests: number; veg: number; jain: number; nonveg: number; baby: number
@@ -160,9 +163,11 @@ function CatererSheet({ view, rows }: { view: EventView; rows: Row[] }) {
 export default function PrintCards({ id, sheet = 'cards' }: { id: string; sheet?: Sheet }) {
   const [view, setView] = useState<EventView | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { api.getEvent(id).then(setView).catch((e) => setErr(errorText(e))) }, [id])
+  const [missing, setMissing] = useState(false)
+  useEffect(() => { api.getEvent(id).then(setView).catch((e) => { setMissing(isNotFound(e)); setErr(errorText(e)) }) }, [id])
   const rows = useRows(view)
   useTitle(`${sheet === 'caterer' ? 'Caterer sheet' : 'Table cards'} · ${view?.event.name ?? 'Baithak'}`)
+  if (err && missing) return <NotFoundWedding />
   if (err) return <div className="center-page"><p>{err}</p><button className="btn" onClick={() => navigate(`/e/${id}`)}>Back</button></div>
   if (!view) return <div className="center-page"><p className="muted">Preparing the sheets…</p></div>
   if (!view.plan) return <div className="center-page"><p>Seat everyone first, then print the cards.</p><button className="btn" onClick={() => navigate(`/e/${id}`)}>Back</button></div>
@@ -175,7 +180,7 @@ export default function PrintCards({ id, sheet = 'cards' }: { id: string; sheet?
           <button role="tab" aria-selected={sheet === 'cards'} className={sheet === 'cards' ? 'is-on' : undefined} onClick={() => navigate(`/e/${id}/print`)}>Table cards</button>
           <button role="tab" aria-selected={sheet === 'caterer'} className={sheet === 'caterer' ? 'is-on' : undefined} onClick={() => navigate(`/e/${id}/caterer`)}>Caterer sheet</button>
         </div>
-        <span className="muted small print-hint">{sheet === 'cards' ? `${tables.length} table cards · A4, two per row` : `${rows.length} tables · A4, black on white`}</span>
+        <span className="muted small print-hint">{sheet === 'cards' ? `${tables.length} table cards · prints two to an A4 row` : `${rows.length} tables · A4, black on white`}</span>
         <button className="btn btn-small" onClick={() => window.print()}>⎙ Print</button>
       </div>
       {sheet === 'caterer' ? <CatererSheet view={view} rows={rows} /> : (
@@ -187,7 +192,7 @@ export default function PrintCards({ id, sheet = 'cards' }: { id: string; sheet?
               <div key={t.id} className="pcard">
                 <div className="pcard-top">
                   <span className="pcard-event">{view.event.name}</span>
-                  <span className="pcard-temp">{fmtC(m.feelsC)} · {m.band}</span>
+                  <span className="pcard-temp">{BAND_WORD[m.band] ?? ''}</span>
                 </div>
                 <div className="pcard-num">{t.label}</div>
                 <div className="pcard-sub">Table {t.label}{t.vip ? ' · VIP' : ''}{t.wheelchairSlots ? ' · ♿ step-free' : ''}</div>

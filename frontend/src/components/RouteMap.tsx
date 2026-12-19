@@ -36,9 +36,9 @@ export default function RouteMap({ venue, table, className, startLabel = 'Entran
       <VenueBase venue={{ ...venue, ambientC: 0, nightOf: '', wind: { fromDeg: 315, kmh: 8, label: '' } }} showHeat={false} showSmoke={false} showLabels />
       {venue.tables.map((t) => (
         <g key={t.id}>
-          <circle cx={t.x} cy={t.y} r={1.9} fill={t.id === table.id ? '#f5a524' : '#1b2442'} stroke={t.id === table.id ? '#fff2d6' : '#334068'} strokeWidth={0.2}
+          <circle cx={t.x} cy={t.y} r={2.3} fill={t.id === table.id ? '#f5a524' : '#1b2442'} stroke={t.id === table.id ? '#fff2d6' : '#4a5888'} strokeWidth={0.22}
             className={t.id === table.id ? 'seat-target' : undefined} />
-          <text x={t.x} y={t.y + 0.5} textAnchor="middle" className={`tbl-num${t.id === table.id ? ' tbl-num-dark' : ''}`}>{t.label}</text>
+          <text x={t.x} y={t.y + 0.62} textAnchor="middle" className={`tbl-num route-num${t.id === table.id ? ' tbl-num-dark' : ''}`}>{t.label}</text>
         </g>
       ))}
       <path d={path} className="seat-path" fill="none" />

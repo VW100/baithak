@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { HelpQueue, HelpRequest, HelpStatus, SeatLookup } from '../types'
-import { api, errorText } from '../api'
+import { api, errorText, isNotFound } from '../api'
+import NotFoundWedding from '../components/NotFoundWedding'
 import { navigate } from '../lib/router'
 import { NEED_ICON } from '../lib/guests'
 import { useLang } from '../lib/i18n'
@@ -64,6 +65,7 @@ export default function Ushers({ id }: { id: string }) {
   const [q, setQ] = useState<HelpQueue | null>(null)
   const [lookup, setLookup] = useState<SeatLookup | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [missing, setMissing] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [me, setMe] = useState(() => { try { return localStorage.getItem(NAME_KEY) || '' } catch { return '' } })
   const [asking, setAsking] = useState<{ r: HelpRequest | null; status: HelpStatus } | null>(null)
@@ -76,7 +78,7 @@ export default function Ushers({ id }: { id: string }) {
 
   const refresh = useCallback(() => api.helpQueue(id)
     .then((x) => { if (alive.current) { setQ(x); setErr(null); setNow(Date.now()) } })
-    .catch((e) => alive.current && setErr(errorText(e))), [id])
+    .catch((e) => { if (alive.current) { setMissing(isNotFound(e)); setErr(errorText(e)) } }), [id])
 
   useEffect(() => {
     api.seat(id, '').then((s) => alive.current && setLookup(s)).catch(() => { /* the queue still works without maps */ })
@@ -113,6 +115,7 @@ export default function Ushers({ id }: { id: string }) {
     return [...out.entries()]
   }, [q?.expected])
 
+  if (missing && !q) return <NotFoundWedding />
   return (
     <div className={`us-page lang-${lang}`}>
       <header className="us-head">

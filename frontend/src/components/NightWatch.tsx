@@ -3,7 +3,7 @@ import type { Conditions, EventView, ForecastHour, JobStatus, WatchCheck, WatchS
 import { api, errorText } from '../api'
 import { heatColor } from '../lib/colors'
 import { fmtInt } from '../lib/format'
-import { dayLabel, FOG_M, fmtKmh, fmtVis, hasForecast, hourLabel, logTime, MIST_M, scheduleText, windLabel } from '../lib/weather'
+import { dayLabel, drillText, FOG_M, fmtKmh, fmtVis, hasForecast, hourLabel, logTime, MIST_M, scheduleText, windLabel } from '../lib/weather'
 import PipelineStepper from './PipelineStepper'
 import { absoluteUrl, navigate } from '../lib/router'
 import { scrollBehavior } from '../lib/motion'
@@ -82,7 +82,7 @@ function ForecastStrip({ hours, planned, startHour, endHour, selected, onSelect 
             style={{ animationDelay: `${i * 35}ms` }}
             title={`${hourLabel(h.hour)}: feels like ${h.feelsC}°C (air ${h.tempC}°C), wind from ${Math.round(h.windFromDeg)}° at ${fmtKmh(h.windKmh)}, visibility ${fmtVis(h.visibilityM)}`}
             onClick={() => onSelect(h.hour)}>
-            <span className="nw-tag">{isPlan ? 'plan' : ''}</span>
+            <span className={`nw-tag${isPlan && planned?.drill ? ' is-drill' : ''}`}>{isPlan ? (planned?.drill ? 'drill' : 'plan') : ''}</span>
             <span className="nw-temp" style={{ color: heatColor(h.feelsC) }}>{h.feelsC.toFixed(1)}°</span>
             <span className="nw-bar"><i style={{ height: `${pct}%`, background: `linear-gradient(180deg, ${heatColor(h.feelsC)}, ${heatColor(h.feelsC, 0.25)})` }} /></span>
             <span className="nw-wind"><WindArrow fromDeg={h.windFromDeg} kmh={h.windKmh} /></span>
@@ -130,6 +130,17 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
   const [customC, setCustomC] = useState(-4)
   const [undoing, setUndoing] = useState(false)
   const [undone, setUndone] = useState<number | null>(null)
+  // a re-seat this card started (or its own undo) is ours; any other new plan version ends this card's story
+  const ownChange = useRef(false)
+  useEffect(() => { if (job) ownChange.current = true }, [job])
+  const lastVersion = useRef<number | undefined>(view.plan?.version)
+  useEffect(() => {
+    const v = view.plan?.version
+    if (v === lastVersion.current) return
+    lastVersion.current = v
+    if (ownChange.current) { ownChange.current = false; return }
+    setResult(null); setUndone(null); setResultPlanFrom(null)
+  }, [view.plan?.version])
   const resultRef = useRef<HTMLDivElement>(null)
   const doneShown = useRef(false)
 
@@ -152,8 +163,8 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
   const startHour = wx?.startHour ?? ev.weather?.startHour ?? 19
   const endHour = wx?.endHour ?? ev.weather?.endHour ?? 23
   const date = wx?.date ?? ev.weather?.date
-  const plannedHour = planned?.hour
-  const later = useMemo(() => hours.filter((h) => plannedHour == null || h.hour > plannedHour), [hours, plannedHour])
+  // every hour of the night stays checkable (a drill moves the plan's hour, not the night)
+  const later = hours
 
   useEffect(() => {
     if (selected == null && planned) setSelected(planned.hour)
@@ -229,10 +240,21 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
 
   async function undo(version: number) {
     setUndoing(true)
+    ownChange.current = true
     try { await onUndo(version); setUndone(version) } catch (e) { setCheckErr(errorText(e)) } finally { setUndoing(false) }
   }
   const extraReasons = (result?.reasons ?? []).filter((r) => !headline.includes(r.text))
   const doneAfterCheck = result?.changed && !job && plan && resultPlanFrom != null && plan.version > resultPlanFrom
+  // honest about anyone the re-seat couldn't help: no warmer seat fitted them under the hard rules
+  const stillCold = (() => {
+    if (!doneAfterCheck || !plan || !result) return []
+    const hit = new Set(result.impact.flatMap((x) => x.guests))
+    if (plan.stillCold) return plan.stillCold.filter((g) => hit.has(g.name))
+    const label = new Map(ev.venue.tables.map((t) => [t.id, t.label]))
+    return ev.guests.filter((g) => hit.has(g.name) && plan.assignment[g.id])
+      .map((g) => ({ guestId: g.id, name: g.name, table: label.get(plan.assignment[g.id]) ?? '', feelsC: view.derived.tableMetrics[plan.assignment[g.id]]?.feelsC ?? 99 }))
+      .filter((g) => g.feelsC < 17)
+  })()
   const coldAtSel = sel && planned ? Math.round((planned.ambientC - sel.feelsC) * 10) / 10 : 0
 
   return (
@@ -269,7 +291,7 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
             <div className="nw-pick-top">
               <b style={{ color: heatColor(sel.feelsC) }}>{hourLabel(sel.hour)} · feels {sel.feelsC.toFixed(1)}°C</b>
               {planned?.hour === sel.hour ? (
-                <span className="pill pill-gold">planned hour</span>
+                <span className={`pill ${planned.drill ? 'pill-drill' : 'pill-gold'}`} title={planned.drill}>{planned.drill ? 'drill basis' : 'planned hour'}</span>
               ) : (
                 <button className="btn btn-ghost btn-small" disabled={planning || busy} onClick={() => planFor(sel.hour)}>
                   {planning ? 'Updating…' : `Plan for ${hourLabel(sel.hour)}`}
@@ -286,6 +308,12 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
           </div>
         )}
         {planErr && <div className="alert alert-bad small">{planErr}</div>}
+        {planned?.drill && (
+          <div className="nw-drill-basis">
+            <span className="pill pill-drill tiny">DRILL</span>
+            <span>The plan is seated for a drill: <b>{drillText(planned.drill)}</b>. Pick an hour above and plan for it to go back to the real forecast.</span>
+          </div>
+        )}
         {stale && !busy && planned && (
           <div className="alert alert-warn small nw-stale">
             <span>The venue now assumes {hourLabel(planned.hour)} ({planned.ambientC}°C), but plan v{plan!.version} was made for different weather.</span>
@@ -321,7 +349,7 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
           <label htmlFor="nw-email" className="muted small">Email alerts to (optional)</label>
           <div className="row gap8">
             <input id="nw-email" className="input input-small" type="email" placeholder="you@example.com" value={email} disabled={watchBusy}
-              onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && email.trim()) toggleWatch(true) }} />
+              onChange={(e) => { setEmail(e.target.value); if (watchErr) setWatchErr(null) }} onKeyDown={(e) => { if (e.key === 'Enter' && email.trim()) toggleWatch(true) }} />
             {watch?.enabled && email.trim() && (
               <button className="btn btn-small" disabled={watchBusy} onClick={() => toggleWatch(true)}>Send alerts here</button>
             )}
@@ -387,7 +415,7 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
           </button>
           {!plan && <span className="muted small">Seat everyone first, then there's a plan to check.</span>}
           {plan && planned && checkHour != null && !checking && (
-            <span className="muted small">against the plan's {hourLabel(planned.hour)} ({planned.ambientC}°C)</span>
+            <span className="muted small">against {planned.drill ? 'the drill' : "the plan"}'s {hourLabel(planned.hour)} ({planned.ambientC}°C)</span>
           )}
         </div>
         {checkErr && <div className="alert alert-bad small nw-err">{checkErr}</div>}
@@ -449,11 +477,17 @@ export default function NightWatch({ eventId, view, watch, onWatch, onView, onWa
           <div className="alert alert-bad small nw-err">{jobError.map((c, i) => <div key={i}>{c.text}</div>)}</div>
         )}
         {doneAfterCheck && plan && undone == null && (
-          <div className="nw-done" ref={(el) => { if (el && !doneShown.current) { doneShown.current = true; el.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' }) } }}>
-            <b>✓ Re-seated in plan v{plan.version}</b>
+          <div className={`nw-done${stillCold.length ? ' is-partial' : ''}`} ref={(el) => { if (el && !doneShown.current) { doneShown.current = true; el.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' }) } }}>
+            <b>{stillCold.length && !plan.moves.length ? `No warmer seat was free (plan v${plan.version})` : `✓ Re-seated in plan v${plan.version}`}</b>
             <span>
-              {fmtInt(plan.moves.length)} guest{plan.moves.length === 1 ? '' : 's'} moved, {fmtInt(Math.max(0, Object.keys(plan.assignment).length - plan.moves.length - plan.newlySeated.length))} untouched. The tables that changed are pulsing on the map.
+              {fmtInt(plan.moves.length)} guest{plan.moves.length === 1 ? '' : 's'} moved, {fmtInt(Math.max(0, Object.keys(plan.assignment).length - plan.moves.length - plan.newlySeated.length))} untouched.{plan.moves.length ? ' The tables that changed are pulsing on the map.' : ''}
             </span>
+            {stillCold.length > 0 && (
+              <span className="nw-stillcold">
+                Couldn't find a warmer seat for {stillCold.slice(0, 3).map((g, i) => <span key={g.guestId}>{i ? ', ' : ''}<b>{g.name}</b> (Table {g.table}, {g.feelsC.toFixed(1)}°C)</span>)}
+                {stillCold.length > 3 ? ` and ${stillCold.length - 3} more` : ''}. Keep a shawl ready, or move a heater closer.
+              </span>
+            )}
             {result?.drill && resultPlanFrom != null && (
               <button className="btn btn-ghost btn-small nw-undo" disabled={undoing || busy} onClick={() => undo(resultPlanFrom)}>
                 {undoing ? 'Undoing…' : `↺ Undo the drill (back to plan v${resultPlanFrom}'s seats)`}

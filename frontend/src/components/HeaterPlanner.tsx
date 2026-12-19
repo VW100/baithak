@@ -24,6 +24,7 @@ interface Props {
 }
 
 const rupees = (n: number) => `₹${fmtInt(n)}`
+const heaters = (n: number) => `${n} heater${n === 1 ? '' : 's'}`
 const COLD = '#5a8ee0'   // guests at chilly tables
 const WARM = '#d98a1c'   // elders & babies cozy
 type Pick = number | 'today'
@@ -71,7 +72,7 @@ function HeaterChart({ plan, sel, hover, onSelect, onHover }: {
         return (
           <g key={String(p)} className={`hp-col${isSel ? ' is-sel' : ''}${isFocus ? ' is-focus' : ''}`}
             role="button" tabIndex={0} aria-pressed={isSel}
-            aria-label={`${isToday ? `Today's ${o.n}` : o.n} heaters: ${o.chillyGuests} guests at chilly tables, ${o.vulnerableCozy} of ${o.vulnerableTotal} elders and babies cozy, ${rupees(o.cost)}`}
+            aria-label={`${isToday ? `Today's ${heaters(o.n)}` : heaters(o.n)}: ${o.chillyGuests} guests at chilly tables, ${o.vulnerableCozy} of ${o.vulnerableTotal} elders and babies cozy, ${rupees(o.cost)}`}
             onClick={() => onSelect(p)} onMouseEnter={() => onHover(p)} onMouseLeave={() => onHover(null)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(p) } }}>
             <rect x={x} y={t1 - 14} width={w} height={labelsY - t1 + 18} className="hp-hit" />
@@ -232,7 +233,22 @@ export default function HeaterPlanner({ eventId, view, busy, onView, onPreview, 
         </div>
       )}
 
-      {plan && rec && !loading && (
+      {applied != null && !loading && (
+        <div className="hp-inuse">
+          <div className="hp-big"><b>{applied}</b><span>in use</span></div>
+          <div className="hp-result-body">
+            <b className="hp-inuse-title">✓ The lawn now has {heaters(applied)}</b>
+            <p>{priceOk ? `${rupees(applied * Math.round(priceNum))} a night at your rate. ` : ''}{plan ? `Sized for ${hourLabel(plan.design.hour)} at ${plan.design.ambientC}°C.` : ''}</p>
+            <p>{stale && plan_ ? `Plan v${plan_.version} was seated around the old heaters, so seat everyone again.` : 'Seat everyone to use them.'}</p>
+            <div className="row gap8 wrap">
+              <button className="btn btn-small btn-glow" disabled={busy} onClick={onReseat}>Re-seat from scratch ✦</button>
+              <button className="btn btn-ghost btn-small" disabled={loading || busy} onClick={run}>Plan again</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {plan && rec && !loading && applied == null && (
         <>
           <div className="hp-result">
             <div className="hp-big"><b>{rec.n}</b><span>heater{rec.n === 1 ? '' : 's'}</span></div>
@@ -249,7 +265,7 @@ export default function HeaterPlanner({ eventId, view, busy, onView, onPreview, 
             <HeaterChart plan={plan} sel={sel} hover={hover} onSelect={setSel} onHover={setHover} />
             {shown && (
               <div className="hp-readout">
-                <b>{hover === 'today' || (hover == null && sel === 'today') ? `Today's ${shown.n} heaters` : `${shown.n} heater${shown.n === 1 ? '' : 's'}`} · {rupees(shown.cost)}</b>
+                <b>{hover === 'today' || (hover == null && sel === 'today') ? `Today's ${heaters(shown.n)}` : heaters(shown.n)} · {rupees(shown.cost)}</b>
                 <span>
                   <i style={{ background: COLD }} />{fmtInt(shown.chillyGuests)} at chilly tables
                   <i style={{ background: WARM }} />{shown.vulnerableCozy}/{shown.vulnerableTotal} elders &amp; babies cozy
@@ -258,19 +274,13 @@ export default function HeaterPlanner({ eventId, view, busy, onView, onPreview, 
             )}
           </div>
 
-          {applied != null ? (
-            <div className="hp-applied">
-              <b>✓ The lawn now has {applied} heaters</b>
-              <span>{stale && plan_ ? `Plan v${plan_.version} was seated around the old ones. The venue changed a lot, so seat everyone again.` : 'Seat everyone to use them.'}</span>
-              <button className="btn btn-small btn-glow" disabled={busy} onClick={onReseat}>Re-seat from scratch ✦</button>
-            </div>
-          ) : (
+          {(
             <div className="row gap8 wrap hp-actions">
               {sel === 'today' ? (
-                <button className="btn btn-small" onClick={() => setSel(plan.recommended)}>Back to {rec.n} heaters</button>
+                <button className="btn btn-small" onClick={() => setSel(plan.recommended)}>Back to {heaters(rec.n)}</button>
               ) : (
                 <button className="btn btn-small" disabled={applying || busy || !option} onClick={apply}>
-                  {applying ? 'Moving heaters…' : `Use these ${option?.n ?? ''} heaters`}
+                  {applying ? 'Moving heaters…' : option?.n === 1 ? 'Use this heater' : `Use these ${option?.n ?? ''} heaters`}
                 </button>
               )}
               {sel !== 'today' && <button className="btn btn-ghost btn-small" onClick={() => setSel('today')}>Compare with today's {plan.current.n}</button>}

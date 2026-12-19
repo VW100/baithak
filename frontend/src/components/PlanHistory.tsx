@@ -64,7 +64,8 @@ export default function PlanHistory({ eventId, version, busy, onRestore }: {
               {list.map((p) => {
                 const k = kind(p)
                 const drill = k.label === 'drill'
-                const summary = p.changeSummary ? p.changeSummary.replace(/^Drill \(([^)]*)\):\s*/, '') : p.mode === 'fresh' ? 'Everyone seated from scratch' : 'Saved by hand'
+                const summary = p.changeSummary ? p.changeSummary.replace(/^Drill \(([^)]*)\):\s*/, '')
+                  : p.mode === 'fresh' ? 'Seated from scratch' : p.mode === 'repair' ? 'Re-seated with minimal moves' : 'Edited by hand'
                 return (
                   <li key={p.version} className={p.current ? 'is-current' : undefined}>
                     <span className={`hist-ico${drill ? ' is-drill' : ''}`} title={k.label}>{k.icon}</span>

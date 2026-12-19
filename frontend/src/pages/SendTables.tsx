@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { EventView } from '../types'
-import { api, errorText } from '../api'
+import { api, errorText, isNotFound } from '../api'
+import NotFoundWedding from '../components/NotFoundWedding'
 import { absoluteUrl, navigate } from '../lib/router'
 import { useLang } from '../lib/i18n'
 import { useTitle } from '../lib/title'
@@ -14,6 +15,16 @@ const tablesText = (t: string[], hi: boolean) => (hi
   : t.length > 1 ? `Tables ${t.slice(0, -1).join(', ')} and ${t[t.length - 1]}` : `Table ${t[0]}`)
 
 /** Namaste! one warm message per family, with their table and the find-my-seat link */
+const HI_MONTHS = ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर']
+/** "Reception · 23 Dec 2026 · 7 pm onwards" in Hindi, built from the wedding's own date and start hour */
+function hindiSubtitle(view: EventView): string | null {
+  const w = view.event.weather
+  if (!w?.date) return null
+  const [y, m, d] = w.date.split('-').map(Number)
+  const h = (w.startHour ?? 19) % 12 || 12
+  return `रिसेप्शन · ${d} ${HI_MONTHS[m - 1]} ${y} · शाम ${h} बजे से`
+}
+
 function message(f: Family, event: string, url: string, hi: boolean): string {
   const name = f.first.replace(/^Baby\s+/, '')
   return hi
@@ -37,13 +48,14 @@ export default function SendTables({ id }: { id: string }) {
   const hi = lang === 'hi'
   const [view, setView] = useState<EventView | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [missing, setMissing] = useState(false)
   const [q, setQ] = useState('')
   const [copied, setCopied] = useState<string | null>(null)
   useTitle(view ? `Send everyone their table · ${view.event.name}` : 'Send everyone their table · Baithak')
 
   function load() {
     setErr(null)
-    api.getEvent(id).then(setView).catch((e) => setErr(errorText(e)))
+    api.getEvent(id).then(setView).catch((e) => { setMissing(isNotFound(e)); setErr(errorText(e)) })
   }
   useEffect(load, [id])
 
@@ -80,6 +92,7 @@ export default function SendTables({ id }: { id: string }) {
     ...families.map((f) => `${f.label} (${f.first}${hi ? ' जी' : ' ji'}): ${tablesText(f.tables, hi)}`),
   ].join('\n')
 
+  if (err && missing) return <NotFoundWedding />
   if (err) {
     return (
       <div className="center-page">
@@ -107,17 +120,18 @@ export default function SendTables({ id }: { id: string }) {
       <header className="send-head">
         <a className="brand" href={`#/e/${id}`} onClick={(e) => { e.preventDefault(); navigate(`/e/${id}`) }} aria-label="Back to the planner"><Logo size={28} /></a>
         <div className="grow">
-          <div className="eyebrow">Send everyone their table</div>
+          <div className="eyebrow">{hi ? 'सबको उनकी टेबल भेजिए' : 'Send everyone their table'}</div>
           <h1>{view.event.name}</h1>
-          <div className="muted small">{families.length} families · {view.event.venue.name}</div>
+          <div className="muted small">{hi ? `${families.length} परिवार · ${hindiSubtitle(view) ?? view.event.subtitle}` : `${families.length} families · ${view.event.subtitle}`}</div>
         </div>
+        <button className="btn btn-ghost btn-small" onClick={() => navigate(`/e/${id}`)}>← {hi ? 'प्लानर' : 'Planner'}</button>
         <LangToggle lang={lang} onChange={setLang} />
       </header>
 
       <div className="send-tools">
         <input className="input" type="search" placeholder={hi ? 'परिवार, नाम या टेबल ढूँढिए' : 'Search a family, a name or a table'} value={q}
           onChange={(e) => setQ(e.target.value)} aria-label="Search families" />
-        <button className="btn btn-ghost" onClick={() => copy('all', allText())}>{copied === 'all' ? '✓ Copied' : '⧉ Copy all as text'}</button>
+        <button className="btn btn-ghost" onClick={() => copy('all', allText())}>{copied === 'all' ? (hi ? '✓ कॉपी हो गया' : '✓ Copied') : (hi ? '⧉ पूरी लिस्ट कॉपी करें' : '⧉ Copy all as text')}</button>
       </div>
       <p className="muted small send-hint">
         {hi
@@ -139,7 +153,7 @@ export default function SendTables({ id }: { id: string }) {
                 <a className="btn btn-small send-wa" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"
                   aria-label={`Send ${f.label} their table on WhatsApp`}>WhatsApp</a>
                 <button className="btn btn-ghost btn-small" onClick={() => copy(f.id, text)} aria-label={`Copy the message for ${f.label}`}>
-                  {copied === f.id ? '✓' : '⧉'}<span className="send-copy-txt">{copied === f.id ? ' Copied' : ' Copy'}</span>
+                  {copied === f.id ? '✓' : '⧉'}<span className="send-copy-txt">{copied === f.id ? (hi ? ' हो गया' : ' Copied') : (hi ? ' कॉपी' : ' Copy')}</span>
                 </button>
               </span>
             </li>

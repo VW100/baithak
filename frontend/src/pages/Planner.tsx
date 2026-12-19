@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EventView, InboxChange, JobStatus, Policies, Rule, Scenario, WatchState } from '../types'
-import { api, errorText, isOffline, MOCK } from '../api'
+import { api, ApiError, errorText, isNotFound, isOffline, MOCK } from '../api'
+import NotFoundWedding from '../components/NotFoundWedding'
 import { navigate } from '../lib/router'
 import { fmtInt } from '../lib/format'
 import Logo from '../components/Logo'
@@ -27,6 +28,13 @@ import { absoluteUrl } from '../lib/router'
 type LeftTab = 'guests' | 'rules' | 'care'
 type RightTab = 'plan' | 'details' | 'watch' | 'heaters'
 type JobKind = 'solve' | 'watch'
+interface SavedJob { eid: string; jobId: string; startedAt: number; kind: JobKind; label: string }
+const jobKey = (eid: string) => `baithak.job.${eid}`
+function rememberJob(j: SavedJob) { try { sessionStorage.setItem(jobKey(j.eid), JSON.stringify(j)) } catch { /* private mode */ } }
+function forgetJob(eid: string) { try { sessionStorage.removeItem(jobKey(eid)) } catch { /* fine */ } }
+function savedJob(eid: string): SavedJob | null {
+  try { const j = JSON.parse(sessionStorage.getItem(jobKey(eid)) || 'null') as SavedJob | null; return j && j.jobId ? j : null } catch { return null }
+}
 interface Job { id: string | null; label: string; status: JobStatus | null; kind: JobKind }
 
 const EMPTY = new Set<string>()
@@ -34,6 +42,7 @@ const EMPTY = new Set<string>()
 export default function Planner({ id }: { id: string }) {
   const [view, setView] = useState<EventView | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [missing, setMissing] = useState(false)
   const [selectedTable, setSelectedTable] = useState<string | null>(null)
   const [highlightGuest, setHighlightGuest] = useState<string | null>(null)
   const [leftTab, setLeftTab] = useState<LeftTab>('guests')
@@ -51,6 +60,12 @@ export default function Planner({ id }: { id: string }) {
   const [showDiff, setShowDiff] = useState(false)
   const [qr, setQr] = useState(false)
   const [tour, setTour] = useState(false)
+  const [forbidden, setForbidden] = useState<string | null>(null)
+  useEffect(() => {
+    const on = (e: Event) => setForbidden((e as CustomEvent<string>).detail || 'Only the browser that created this wedding can change it.')
+    window.addEventListener('baithak:forbidden', on)
+    return () => window.removeEventListener('baithak:forbidden', on)
+  }, [])
   const [tourOffer, setTourOffer] = useState(() => { try { return !localStorage.getItem('baithak-tour') } catch { return false } })
   useTitle(view ? `${view.event.name} · Baithak` : 'Baithak · Winter-wedding seating')
   const dismissTourOffer = () => { setTourOffer(false); try { localStorage.setItem('baithak-tour', 'offered') } catch { /* fine */ } }
@@ -63,7 +78,7 @@ export default function Planner({ id }: { id: string }) {
 
   useEffect(() => {
     setView(null); setError(null)
-    api.getEvent(id).then((v) => alive.current && setView(v)).catch((e) => alive.current && setError(errorText(e)))
+    api.getEvent(id).then((v) => alive.current && setView(v)).catch((e) => { if (alive.current) { setMissing(isNotFound(e)); setError(errorText(e)) } })
   }, [id])
 
   // the API sends the Night Watch state with every view; keep the newest copy
@@ -87,40 +102,68 @@ export default function Planner({ id }: { id: string }) {
     setView(next)
   }, [])
 
-  const runJob = useCallback(async (label: string, start: () => Promise<{ jobId: string }>, kind: JobKind = 'solve') => {
+  const runJob = useCallback(async (label: string, start: () => Promise<{ jobId: string }>, kind: JobKind = 'solve',
+    opts: { resumed?: boolean } = {}): Promise<EventView | null> => {
     setConflicts(null)
     setConflictKind(kind)
     if (kind === 'solve') setRightTab('plan')   // Night Watch re-seats stay on their own tab
     setJob({ id: null, label, status: null, kind })
+    const fail = (e: unknown) => {
+      setJob(null)
+      forgetJob(id)
+      setConflicts([{ kind: e instanceof ApiError && e.status === 403 ? 'forbidden' : 'error', text: errorText(e) }])
+    }
     let jobId: string
     try {
       jobId = (await start()).jobId
-    } catch (e) {
-      setJob(null); setConflicts([{ kind: 'error', text: errorText(e) }]); return
-    }
+    } catch (e) { fail(e); return null }
+    // survive a reload: the planner picks the job up again from here
+    if (!opts.resumed) rememberJob({ eid: id, jobId, startedAt: Date.now(), kind, label })
     setJob({ id: jobId, label, status: null, kind })
     for (;;) {
       await new Promise((r) => setTimeout(r, 800))
-      if (!alive.current) return
+      if (!alive.current) return null
       let st: JobStatus
-      try { st = await api.job(jobId) } catch (e) { setJob(null); setConflicts([{ kind: 'error', text: errorText(e) }]); return }
+      try { st = await api.job(jobId) } catch (e) {
+        if (opts.resumed && e instanceof ApiError && e.status === 404) {
+          // that job is gone (e.g. the offline demo restarted): just show whatever the server has now
+          setJob(null); forgetJob(id)
+          try { const next = await api.getEvent(id); if (alive.current) setView(next) } catch { /* keep current */ }
+          return null
+        }
+        fail(e); return null
+      }
       setJob({ id: jobId, label, status: st, kind })
       if (st.status === 'SUCCEEDED') {
+        forgetJob(id)
         const prev = viewRef.current
         const next = await api.getEvent(id)
-        if (!alive.current) return
+        if (!alive.current) return null
         applyView(next, prev)
         setTimeout(() => alive.current && setJob((j) => (j?.id === jobId ? null : j)), 2200)
-        return
+        return next
       }
       if (st.status === 'FAILED') {
-        setConflicts(st.conflicts?.length ? st.conflicts : [{ kind: 'error', text: st.error || 'The pipeline failed.' }])
+        forgetJob(id)
+        setConflicts(st.conflicts?.length ? st.conflicts.map((c) => ({ ...c, kind: c.kind || 'conflict' }))
+          : [{ kind: 'error', text: st.error || 'The re-seat stopped before it finished.' }])
         try { const next = await api.getEvent(id); if (alive.current) setView(next) } catch { /* keep current */ }
         setTimeout(() => alive.current && setJob((j) => (j?.id === jobId ? null : j)), 1500)
-        return
+        return null
       }
     }
   }, [id, applyView])
+
+  // a reload in the middle of "Seat everyone" (or any re-seat) carries on where it was
+  const resumed = useRef(false)
+  useEffect(() => {
+    if (!view || resumed.current) return
+    resumed.current = true
+    const saved = savedJob(id)
+    if (saved && Date.now() - saved.startedAt < 3 * 60_000) {
+      runJob(saved.label, async () => ({ jobId: saved.jobId }), saved.kind, { resumed: true })
+    } else if (saved) forgetJob(id)
+  }, [view, id, runJob])
 
   const viewRef = useRef<EventView | null>(null)
   viewRef.current = view
@@ -167,6 +210,7 @@ export default function Planner({ id }: { id: string }) {
     try { const next = await api.updateEvent(id, patch); setView(next) } catch (e) { setConflicts([{ kind: 'error', text: errorText(e) }]) } finally { setSaving(false) }
   }
 
+  if (error && missing) return <NotFoundWedding />
   if (error) {
     return (
       <div className="center-page">
@@ -240,7 +284,15 @@ export default function Planner({ id }: { id: string }) {
         {leftTab === 'care' && <CarePanel view={view} onChange={(policies) => update({ policies })} />}
       </aside>
 
-      <main className="center">
+      <main className={`center${!plan && !busy ? ' has-cta' : ''}${showDiff && plan && !heaterPreview ? ' has-diff' : ''}`}>
+        {forbidden && (
+          <div className="readonly-bar" role="status">
+            <span aria-hidden="true">🔒</span>
+            <span><b>View only.</b> {forbidden}</span>
+            <a className="btn btn-small" href="#/" onClick={(e) => { e.preventDefault(); navigate('/') }}>Get your own copy</a>
+            <button className="icon-btn" onClick={() => setForbidden(null)} aria-label="Dismiss">✕</button>
+          </div>
+        )}
         {showDiff && plan && !heaterPreview && <DiffBanner view={view} onPickGuest={pickGuest} onClose={() => setShowDiff(false)} />}
         {!plan && !busy && (
           <div className="map-cta">
@@ -254,20 +306,14 @@ export default function Planner({ id }: { id: string }) {
         <VenueMap view={view} selectedTable={selectedTable} onSelectTable={selectTable} highlightGuest={highlightGuest}
           pulseTables={anim.pulse} freshGuests={anim.fresh} movedGuests={anim.moved} onWeatherClick={() => setRightTab('watch')}
           heaterPreview={heaterPreview} onClearPreview={() => setHpHidden(true)} />
-        <AskDrawer eventId={id} onJob={(jobId) => runJob('Agent is re-seating', async () => ({ jobId }))} />
-        {tourOffer && view.event.isSample && !tour && (
-          <div className="tour-offer" role="region" aria-label="Tour">
-            <span className="tour-offer-ico" aria-hidden="true">✦</span>
-            <div>
-              <b>New here? Take the 2-minute tour</b>
-              <span>Six stops: the heat-map, seating, the WhatsApp inbox, Night Watch, heaters and the night itself.</span>
-              <div className="row gap8">
-                <button className="btn btn-small" onClick={() => { dismissTourOffer(); setTour(true) }}>Start the tour</button>
-                <button className="btn-link" onClick={dismissTourOffer}>No thanks</button>
-              </div>
-            </div>
-          </div>
-        )}
+        <AskDrawer eventId={id} onJob={async (jobId) => {
+          const next = await runJob('Agent is re-seating', async () => ({ jobId }))
+          const p = next?.plan
+          if (!p) return null
+          const moved = p.moves.length
+          const what = moved ? `${moved} guest${moved === 1 ? '' : 's'} moved` : 'nobody had to move'
+          return `Done. Plan v${p.version}, ${what}${p.newlySeated.length ? `, ${p.newlySeated.length} newly seated` : ''}, score ${p.evaluation.score}.`
+        }} />
       </main>
 
       <aside className="right">
@@ -300,8 +346,32 @@ export default function Planner({ id }: { id: string }) {
             <SelectionDetail view={view} tableId={selectedTable} highlightGuest={highlightGuest} onPickGuest={pickGuest} />
           ) : (
             <>
+              {tourOffer && view.event.isSample && !tour && (
+                <div className="tour-offer" role="region" aria-label="Tour">
+                  <span className="tour-offer-ico" aria-hidden="true">✦</span>
+                  <div>
+                    <b>New here? Take the 2-minute tour</b>
+                    <span>Six stops: the heat-map, seating, the WhatsApp inbox, Night Watch, heaters and the night itself.</span>
+                    <div className="row gap8">
+                      <button className="btn btn-small" onClick={() => { dismissTourOffer(); setTour(true) }}>Start the tour</button>
+                      <button className="btn-link" onClick={dismissTourOffer}>No thanks</button>
+                    </div>
+                  </div>
+                </div>
+              )}
               {job && <PipelineStepper label={job.label} status={job.status} />}
-              {conflicts && (
+              {conflicts && conflicts[0]?.kind === 'forbidden' ? (
+                <div className="alert alert-warn conflict-forbidden">
+                  <b>You can look, but not change this wedding</b>
+                  <p>{conflicts[0].text}</p>
+                  <a href="#/" onClick={(e) => { e.preventDefault(); navigate('/') }}>Get your own copy of the demo wedding →</a>
+                </div>
+              ) : conflicts && conflicts[0]?.kind === 'error' ? (
+                <div className="alert alert-bad">
+                  <b>That didn't go through</b>
+                  {conflicts.map((c, i) => <p key={i}>{c.text}</p>)}
+                </div>
+              ) : conflicts && (
                 <div className="alert alert-bad conflict">
                   <b>No valid plan with these rules</b>
                   {conflicts.map((c, i) => <p key={i}>{c.text}</p>)}
@@ -348,7 +418,7 @@ export default function Planner({ id }: { id: string }) {
                 <div className="empty-plan">
                   <div className="eyebrow">No plan yet</div>
                   <h3>Ready when you are</h3>
-                  <p className="muted">Baithak will seat all {fmtInt(attending)} guests in about 15 seconds, keeping families together, feuds apart and Dadi warm.</p>
+                  <p className="muted">Baithak will seat all {fmtInt(attending)} guests in about 25 seconds, keeping families together, feuds apart and Dadi warm.</p>
                   <button className="btn btn-glow" onClick={() => runJob('Seating everyone', () => api.solve(id, { mode: 'fresh' }))}>Seat everyone ✦</button>
                 </div>
               )}

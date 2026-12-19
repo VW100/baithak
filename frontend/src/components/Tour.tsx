@@ -137,7 +137,7 @@ export const PLANNER_TOUR: TourStep[] = [
   {
     targets: ['[data-tour="nightwatch"]'],
     title: 'Night watch',
-    body: 'Baithak plans for the real forecast and keeps checking it on the night. Under "Run a check now", try a drill: rehearse a 3°C colder night and see exactly who would move. Plan history undoes it.',
+    body: 'Baithak plans for the real forecast and keeps checking it on the night. Once everyone is seated, rehearse a bad night here with a drill (say, 3°C colder) and see exactly who would move. Plan history undoes it.',
   },
   {
     targets: ['[data-tour="heaters"]'],
