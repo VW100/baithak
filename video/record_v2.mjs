@@ -95,10 +95,21 @@ if (WHAT !== 'phones') {
     await click(p.locator('.right .tab', { hasText: 'Night watch' }), 900); await wait(1.2)
     await move(1730, 300, 900); await wait(1.0)
     await click(p.locator('.right [role="switch"]').first(), 800); await wait(1.5)
-    await click(btn(/^11 pm$/), 800); await wait(0.5)
-    await click(btn(/3\s*°C colder/), 700); await wait(0.4)
+    // pick the smallest drill that affects someone on today's forecast (dry runs change nothing)
+    const eid5 = (p.url().match(/ev_[0-9a-f]{8}/) || [''])[0]
+    const hk = await p.evaluate((e) => localStorage.getItem('baithak.hostKey.' + e), eid5)
+    let pick = { hour: 23, chip: /^11 pm$/, deltaC: -3, delta: /3\s*°C colder/, impact: [] }
+    for (const c of [{ hour: 23, chip: /^11 pm$/, deltaC: -3, delta: /3\s*°C colder/ }, { hour: 23, chip: /^11 pm$/, deltaC: -5, delta: /5\s*°C colder/ },
+                     { hour: 25, chip: /^1 am$/, deltaC: -3, delta: /3\s*°C colder/ }, { hour: 25, chip: /^1 am$/, deltaC: -5, delta: /5\s*°C colder/ }]) {
+      const r = await fetch(`${API}/events/${eid5}/watch/check`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-host-key': hk },
+        body: JSON.stringify({ hour: c.hour, whatIf: { deltaC: c.deltaC }, dryRun: true }) }).then(r => r.json())
+      if ((r.impact || []).length) { pick = { ...c, impact: r.impact }; break }
+    }
+    writeFileSync(`${OUT}/drill.json`, JSON.stringify({ hour: pick.hour, deltaC: pick.deltaC, impact: pick.impact }))
+    await click(btn(pick.chip), 800); await wait(0.5)
+    await click(btn(pick.delta), 700); await wait(0.4)
     await click(btn(/Run drill/), 600)
-    await until(() => /untouched|plan stays|Nobody vulnerable/.test(document.body.innerText), 90); await wait(2.0)
+    await until(() => /untouched|plan stays|Nobody vulnerable|moved|warmer seat/.test(document.body.innerText), 90); await wait(2.0)
   })
   let EID = ''
   await seg('s5b', async () => {

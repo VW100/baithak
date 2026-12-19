@@ -1,0 +1,25 @@
+"""Writes the s5 (Night Watch drill) narration from the drill the recording actually ran."""
+import json, re, sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+words = {3: "three", 4: "four", 5: "five", 6: "six"}
+hour = {23: "eleven", 24: "midnight", 25: "one", 26: "two"}.get(d["hour"], str(d["hour"]))
+people = [n for it in d["impact"] for n in it.get("guests", [])]
+nice = [re.sub(r"^Baby\s+(\S+).*", r"baby \1", n) if n.startswith("Baby") else n.split()[0] + " ji" for n in people]
+if not nice:
+    who = "Nobody vulnerable would lose a cozy table, so the plan simply holds"
+elif len(nice) <= 2:
+    who = f"{' and '.join(nice)} would lose {'a' if len(nice) == 1 else 'their'} cozy table, so just {'they' if len(nice) > 1 else 'that family'} move"
+else:
+    who = f"{len(nice)} elders and babies would lose a cozy table, so just their families move"
+text = ("On the night, Night Watch checks the real forecast every hour with EventBridge Scheduler. "
+        f"Here's a drill: {words.get(-d['deltaC'], str(-d['deltaC']))} degrees colder at {hour}. {who}, "
+        "and the host gets an email through SNS.")
+segs = json.load(open(HERE / "script.json", encoding="utf-8"))
+for sg in segs:
+    if sg["id"] == "s5":
+        sg["text"] = text
+json.dump(segs, open(HERE / "script.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+print(text)
