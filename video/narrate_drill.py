@@ -22,7 +22,7 @@ elif d.get("stillCold"):
     who = (f"{words.get(len(nice), str(len(nice)))} elders and babies would lose a cozy table. "
            "Baithak moves who it can and flags anyone still cold for a shawl")
 elif len(nice) <= 2:
-    who = f"{' and '.join(nice)} would lose {'a' if len(nice) == 1 else 'their'} cozy table, so just {'they' if len(nice) > 1 else 'that family'} move"
+    who = f"{' and '.join(nice)} would lose {'a' if len(nice) == 1 else 'their'} cozy table, so just {'they move' if len(nice) > 1 else 'that family moves'}"
 else:
     who = f"{words.get(len(nice), str(len(nice)))} elders and babies would lose a cozy table, so just their families move"
 who = who[0].upper() + who[1:]
