@@ -88,17 +88,9 @@ def build_venue(raw: dict[str, Any], name: str, width: float | None = None, heig
             features.append({"id": fid, "type": typ, "label": f"{label} {counts[typ]}" if typ == "heater" else label,
                              "x": round(cx, 1), "y": round(cy, 1), **POINT_DEFAULTS[typ]})
 
-    # tables can't sit on the stage/buffet/toilets: nudge them clear of any rectangle they landed in
+    # tables can't sit on the stage/buffet/toilets, or so close that the chairs overlap
     rects = [f for f in features if f["type"] in ("stage", "dj", "buffet", "washroom")]
-    for t in tables:
-        for f in rects:
-            x0, y0, x1, y1 = f["x"] - 1.4, f["y"] - 1.4, f["x"] + f["w"] + 1.4, f["y"] + f["h"] + 1.4
-            if x0 < t["x"] < x1 and y0 < t["y"] < y1:
-                moves = {(x0, t["y"]): t["x"] - x0, (x1, t["y"]): x1 - t["x"], (t["x"], y0): t["y"] - y0,
-                         (t["x"], y1): y1 - t["y"]}
-                (nx, ny) = min((k for k in moves if 1 <= k[0] <= W - 1 and 1 <= k[1] <= H - 1),
-                               key=lambda k: moves[k], default=(t["x"], t["y"]))
-                t["x"], t["y"] = round(nx, 1), round(ny, 1)
+    _settle(tables, rects, W, H)
     if not any(f["type"] == "gate" for f in features):
         features.append({"id": "GA1", "type": "gate", "label": "Main gate", "x": round(W / 2, 1), "y": H,
                          **POINT_DEFAULTS["gate"]})
@@ -121,3 +113,48 @@ def build_venue(raw: dict[str, Any], name: str, width: float | None = None, heig
             t["vip"] = True
     return {"name": name, "ambientC": 8, "wind": {"fromDeg": 315, "kmh": 6, "label": "light north-westerly"},
             "width": round(W, 1), "height": round(H, 1), "tables": tables, "features": features}
+
+
+
+MIN_GAP = 5.6    # table centres closer than this put chairs on top of each other
+RECT_GAP = 2.9   # table centre to the edge of a stage/buffet/toilet box, so the chairs stay clear
+EDGE_GAP = 2.0   # table centre to the lawn boundary
+
+
+def _settle(tables: list[dict], rects: list[dict], W: float, H: float, rounds: int = 400) -> None:
+    """Move tables the least amount so that chairs don't overlap each other, the boxes, or the boundary."""
+    lo_x, hi_x, lo_y, hi_y = EDGE_GAP, max(EDGE_GAP, W - EDGE_GAP), EDGE_GAP, max(EDGE_GAP, H - EDGE_GAP)
+    for t in tables:
+        t["x"], t["y"] = float(t["x"]), float(t["y"])
+    for _ in range(rounds):
+        worst = 0.0
+        for i, a in enumerate(tables):
+            for b in tables[i + 1:]:
+                dx, dy = b["x"] - a["x"], b["y"] - a["y"]
+                d = math.hypot(dx, dy)
+                if d >= MIN_GAP:
+                    continue
+                if d < 1e-6:
+                    dx, dy, d = 1.0, 0.0, 1.0
+                push = (MIN_GAP - d) / 2 + 0.02
+                for t, sgn in ((a, -1), (b, 1)):
+                    t["x"] += sgn * dx / d * push
+                    t["y"] += sgn * dy / d * push
+                worst = max(worst, MIN_GAP - d)
+        for t in tables:
+            for f in rects:
+                x0, y0 = f["x"] - RECT_GAP, f["y"] - RECT_GAP
+                x1, y1 = f["x"] + f["w"] + RECT_GAP, f["y"] + f["h"] + RECT_GAP
+                if x0 < t["x"] < x1 and y0 < t["y"] < y1:
+                    exits = [(t["x"] - x0, (x0 - 0.02, t["y"])), (x1 - t["x"], (x1 + 0.02, t["y"])),
+                             (t["y"] - y0, (t["x"], y0 - 0.02)), (y1 - t["y"], (t["x"], y1 + 0.02))]
+                    exits = [e for e in exits if lo_x <= e[1][0] <= hi_x and lo_y <= e[1][1] <= hi_y] or exits
+                    dist, (nx, ny) = min(exits, key=lambda e: e[0])
+                    t["x"], t["y"] = nx, ny
+                    worst = max(worst, dist)
+            t["x"] = min(hi_x, max(lo_x, t["x"]))
+            t["y"] = min(hi_y, max(lo_y, t["y"]))
+        if worst < 0.03:
+            break
+    for t in tables:
+        t["x"], t["y"] = round(t["x"], 1), round(t["y"], 1)

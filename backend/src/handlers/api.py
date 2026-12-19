@@ -57,10 +57,8 @@ HOST_ONLY = {"update_event", "solve", "save_plan", "weather_plan", "watch", "wat
 def _require_host(event: dict, eid: str) -> None:
     """Changing a wedding needs the key its creator got. The guests' find-my-seat link doesn't carry it."""
     key = store.get_host_key(eid)
-    if key is None:  # weddings made before keys existed
-        return
     sent = (event.get("headers") or {}).get("x-host-key", "")
-    if not secrets.compare_digest(str(sent), key):
+    if key is None or not secrets.compare_digest(str(sent), key):  # older weddings have no key: read-only
         raise HttpError(403, "Only the planner who created this wedding can change it. "
                              "Open the demo wedding from the home page to get your own copy.")
 
@@ -353,7 +351,7 @@ def r_watch_check(event, eid):
         what_if = b.get("whatIf")
         if what_if is not None and not isinstance(what_if, dict):
             raise HttpError(400, "whatIf must be an object")
-        res = nightwatch.run(eid, _hour(b), "manual check", what_if or None)
+        res = nightwatch.run(eid, _hour(b), "manual check", what_if or None, dry_run=bool(b.get("dryRun")))
     except ValueError as e:
         raise HttpError(400, str(e))
     return resp(200, res)

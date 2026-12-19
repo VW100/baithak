@@ -197,11 +197,25 @@ def make_plan(ev: dict[str, Any], result: dict[str, Any], *, version: int, mode:
         "stats": result.get("stats", {}),
         "evaluation": evaluation,
         "vsHandMade": baseline.compare(ev, evaluation, result["assignment"]),
+        "stillCold": still_cold(ev, evaluation, result["assignment"]),
         "narrative": None,
         # the weather this plan was made for, so an undo can bring it back too
         "conditions": {"ambientC": ev["venue"].get("ambientC"), "wind": ev["venue"].get("wind"),
                        "planned": (ev.get("weather") or {}).get("planned")},
     }
+
+
+def still_cold(ev: dict[str, Any], evaluation: dict[str, Any], assignment: dict[str, str]) -> list[dict[str, Any]]:
+    """Elders, babies and cold-sensitive guests whose table isn't cozy."""
+    labels = {t["id"]: t["label"] for t in ev["venue"]["tables"]}
+    out = []
+    for g in ev["guests"]:
+        t = assignment.get(g["id"])
+        if g.get("rsvp", "yes") == "yes" and t in evaluation["tables"] and M.is_cold_vulnerable(g) \
+                and evaluation["tables"][t]["band"] != "cozy":
+            out.append({"guestId": g["id"], "name": g["name"], "table": labels.get(t, t),
+                        "feelsC": evaluation["tables"][t]["feelsC"]})
+    return sorted(out, key=lambda x: x["feelsC"])
 
 
 def public_event(ev: dict[str, Any]) -> dict[str, Any]:
@@ -244,6 +258,9 @@ def seat_lookup(ev: dict[str, Any], plan: dict[str, Any] | None, q: str) -> dict
             })
             if len(out["matches"]) >= 8:
                 break
+    if not out["matches"]:
+        out["notComing"] = [{"name": g["name"], "relation": g.get("relation", "")} for g in ev["guests"]
+                            if g.get("rsvp", "yes") != "yes" and q in g["name"].lower()][:5]
     return out
 
 

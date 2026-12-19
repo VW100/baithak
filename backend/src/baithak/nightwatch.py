@@ -71,7 +71,8 @@ def drill(hours: list[dict], hour: int, what_if: dict[str, Any]) -> tuple[list[d
     return out, "Drill (" + ", ".join(parts) + ")"
 
 
-def run(eid: str, hour: int | None, source: str, what_if: dict[str, Any] | None = None) -> dict[str, Any]:
+def run(eid: str, hour: int | None, source: str, what_if: dict[str, Any] | None = None,
+        dry_run: bool = False) -> dict[str, Any]:
     got = store.get_event(eid)
     if not got:
         raise ValueError("No such event")
@@ -90,6 +91,14 @@ def run(eid: str, hour: int | None, source: str, what_if: dict[str, Any] | None 
         # a drill changes what the plan assumes, never the stored forecast
         res["event"]["weather"]["hours"] = real_hours
         res["event"]["weather"]["fog"] = W.fog_warning(real_hours, res["event"]["weather"].get("endHour", 23))
+        if res["event"]["weather"].get("planned"):
+            res["event"]["weather"]["planned"]["drill"] = label  # so the UI can say the plan is for a drill
+    if dry_run:  # just say who would be affected; change nothing
+        res.pop("event", None)
+        res["dryRun"] = True
+        if label:
+            res["drill"] = label
+        return res
     if label:
         res["drill"] = label
         for k in ("summary", "text"):

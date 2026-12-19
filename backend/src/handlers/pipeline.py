@@ -74,9 +74,12 @@ def _facts(ev: dict, plan: dict) -> dict:
         "warmth": (f"{warm['value']} of {warm['total']} elders and infants are at cozy tables (17C+); "
                    f"{n_cold} at chilly tables; the rest at fine tables") if warm else None,
         "feudsKeptApart": f"{feuds_ok['value']} of {feuds_ok['total']}" if feuds_ok else None,
-        "scorecards": [{"what": c["label"], "value": c["value"], "of": c["total"]} for c in e["cards"]],
+        "scorecards": [{"key": c["key"], "what": c["label"], "value": c["value"], "of": c["total"]} for c in e["cards"]],
+        "wishesNotGranted": [{"rule": rules[rid]["text"], "outcome": o.get("detail", "")}
+                             for rid, o in e["rules"].items() if rid in rules and rules[rid]["type"] != "apart"
+                             and not o.get("na") and not o.get("ok", True)][:3],
         "feuds": feuds, "grandparents": vip[:4], "eldersStillChilly": cold,
         "lateChange": plan.get("changeSummary"), "guestsMoved": len(plan.get("moves", [])),
         "familiesMoved": len(moved), "newlySeated": len(plan.get("newlySeated", [])),
-        "ambientC": ev["venue"].get("ambientC"),
+        "outsideFeelsC": f"{ev['venue'].get('ambientC')}C outside at the planned hour (cold without heaters)",
     }

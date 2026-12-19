@@ -101,7 +101,72 @@ def guest_directory(event: dict) -> str:
     return "\n".join(lines)
 
 
+RULE_STOP = {"keep", "put", "seat", "sit", "and", "the", "with", "from", "near", "far", "apart", "away", "next",
+             "close", "together", "table", "tables", "different", "same", "side", "both", "their", "them", "family",
+             "please", "make", "sure", "should", "must", "not", "all", "his", "her", "our", "for", "from", "who"}
+GATE_WORDS = re.compile(r"\b(gate|entrance|entry|door|parking|exit|road|kitchen)\b", re.I)
+
+
+def _first_name(name: str) -> str:
+    words = re.sub(r"^(baby|bauji|dr|mr|mrs|smt|shri|master)\.?\s+", "", name.strip(), flags=re.I).split()
+    return words[0].lower().strip("'") if words else ""
+
+
+def _attending(event: dict) -> list[dict]:
+    return [g for g in event["guests"] if g.get("rsvp", "yes") == "yes"]
+
+
+def _ambiguous_name(event: dict, text: str) -> tuple[str, list[dict]] | None:
+    """A first name in the wish that several guests from different families share, with nothing to tell them apart."""
+    said = {w.lower() for w in re.findall(r"[A-Za-z]+", text)}
+    for w in re.findall(r"[A-Za-z]{3,}", text):
+        if w.lower() in RULE_STOP:
+            continue
+        hits = [g for g in _attending(event) if _first_name(g["name"]) == w.lower()]
+        if len({g["household"] for g in hits}) < 2:
+            continue
+        narrowed = [g for g in hits
+                    if (set(re.findall(r"[a-z]+", f"{g['name']} {g.get('relation', '')}".lower())) - {w.lower()}) & said]
+        if len({g["household"] for g in narrowed}) == 1:
+            continue
+        return w, (narrowed or hits)[:6]
+    return None
+
+
+def _named(event: dict, text: str) -> list[dict]:
+    """Guests the host named unambiguously: their full name, or a first name only one guest has."""
+    low = text.lower()
+    full = [g for g in _attending(event) if g["name"].lower() in low]
+    firsts: dict[str, list[dict]] = {}
+    for g in _attending(event):
+        firsts.setdefault(_first_name(g["name"]), []).append(g)
+    out = list(full)
+    for w in re.findall(r"[A-Za-z]{3,}", text):
+        hit = firsts.get(w.lower(), [])
+        if len(hit) == 1 and hit[0] not in out and w.lower() not in RULE_STOP:
+            out.append(hit[0])
+    return out
+
+
+def _names(event: dict, ids: list[str], cap: int = 8) -> list[str]:
+    by = {g["id"]: g["name"] for g in event["guests"]}
+    names = [by[i] for i in ids if i in by]
+    return names[:cap] + ([f"+{len(names) - cap} more"] if len(names) > cap else [])
+
+
 def parse_rule(event: dict, text: str) -> dict[str, Any]:
+    amb = _ambiguous_name(event, text)
+    if amb:
+        word, cands = amb
+        opts = []
+        for g in cands:
+            toks = "|".join(re.escape(t) for t in re.findall(r"[A-Za-z]+", g["name"]) if t.lower() != word.lower())
+            rx = re.compile(rf"\b{re.escape(word)}\b(\s+({toks})\b)*" if toks else rf"\b{re.escape(word)}\b", re.I)
+            opts.append({"label": f"{g['name']}" + (f" · {g['relation']}" if g.get("relation") else ""),
+                         "text": rx.sub(g["name"], text, count=1)})
+        n = sum(1 for g in _attending(event) if _first_name(g["name"]) == word.lower())
+        return {"rule": None, "interpretation": f"There are {n} guests called {word.capitalize()}. Which one?",
+                "unresolved": [word], "options": opts}
     tables = ", ".join(f"{t['id']}=table {t['label']}" for t in event["venue"]["tables"][:60])
     user = (f"Guest directory (id|name|relation|side|family):\n{guest_directory(event)}\n\nTables: {tables}\n\n"
             f"Host's wish: \"{text.strip()}\"")
@@ -116,10 +181,19 @@ def parse_rule(event: dict, text: str) -> dict[str, Any]:
                             "text": out.get("text") or text.strip(), "fromAI": True}
     if out.get("reason"):
         rule["reason"] = out["reason"]
+    named = _named(event, text)
     if rtype == "apart":
         rule["a"] = [g for g in out.get("a", []) if g in gids]
         rule["b"] = [g for g in out.get("b", []) if g in gids]
         rule["minMeters"] = float(out.get("minMeters") or 12)
+        if len(named) == 2:
+            p, q = named
+            if p["household"] == q["household"]:
+                return {"rule": None, "unresolved": [],
+                        "interpretation": f"{p['name']} and {q['name']} are in the same family, and Baithak always "
+                                          "seats a family together, so they can't be split across tables."}
+            if {p["id"], q["id"]} - set(rule["a"] + rule["b"]):  # the names typed beat the model's guess
+                rule["a"], rule["b"] = [p["id"]], [q["id"]]
         if not rule["a"] or not rule["b"] or set(map(hh_of.get, rule["a"])) & set(map(hh_of.get, rule["b"])):
             return {"rule": None, "interpretation": "I couldn't tell the two sides apart. Try naming both people.",
                     "unresolved": out.get("unresolved", [])}
@@ -129,7 +203,15 @@ def parse_rule(event: dict, text: str) -> dict[str, Any]:
             return {"rule": None, "interpretation": "I couldn't find those guests in the list.",
                     "unresolved": out.get("unresolved", [])}
         if rtype in ("near", "far"):
-            rule["feature"] = out.get("feature") or "stage"
+            if GATE_WORDS.search(text) and not re.search(r"\bramp\b", text, re.I):
+                return {"rule": None, "unresolved": [],
+                        "interpretation": "I can seat people near or away from the stage, buffet, washrooms, DJ, "
+                                          "entrance ramp or a heater, but not a gate. Gates are draughty, so Baithak "
+                                          "already keeps elders and babies away from them."}
+            if not out.get("feature"):
+                return {"rule": None, "unresolved": [],
+                        "interpretation": "Near or away from what? The stage, buffet, washrooms, DJ, ramp or a heater."}
+            rule["feature"] = out["feature"]
         if rtype == "pin":
             t = (out.get("table") or "").upper()
             if re.fullmatch(r"\d+", t):
@@ -137,7 +219,18 @@ def parse_rule(event: dict, text: str) -> dict[str, Any]:
             if t not in {x["id"] for x in event["venue"]["tables"]}:
                 return {"rule": None, "interpretation": "Which table number?", "unresolved": []}
             rule["table"] = t
-    return {"rule": rule, "interpretation": out.get("interpretation", ""), "unresolved": out.get("unresolved", [])}
+    by_hh: dict[str, int] = {}
+    for g in event["guests"]:
+        by_hh[g["household"]] = by_hh.get(g["household"], 0) + 1
+    if rtype == "apart":
+        affects = {"a": _names(event, rule["a"]), "b": _names(event, rule["b"])}
+    else:
+        affects = {"who": _names(event, rule["who"])}
+    fams = {hh_of[g] for g in rule.get("a", []) + rule.get("b", []) + rule.get("who", [])}
+    if any(by_hh.get(h, 1) > 1 for h in fams):
+        affects["note"] = "Families sit together, so their families move with them."
+    return {"rule": rule, "interpretation": out.get("interpretation", ""), "unresolved": out.get("unresolved", []),
+            "affects": affects}
 
 
 # --- messy list -> guests -------------------------------------------------------
@@ -191,18 +284,82 @@ def parse_guests(text: str) -> dict[str, Any]:
 SUMMARY_SYSTEM = """You are Baithak, a calm, warm wedding-seating assistant. Write a host summary of a seating plan in 3 short sentences (max 75 words), Indian-English, lightly affectionate. Plain prose only: no title, no markdown, no emojis, no bullet points.
 Lead with the outcome, then the one or two most human details (who is warm, which feud is kept apart and how far), then any compromise honestly. If a late change was handled, say what moved. Use only facts given.
 Comfort words: feels-like below 14C is chilly, 14-17C is fine, 17C and above is cozy. Never call a chilly table cozy.
-Be exact with numbers: never say "all" or "every" unless the count equals the total; otherwise give the count (for example "57 of 76 elders and infants are at cozy tables, the rest at fine ones"). Do not invent table numbers."""
+Be exact with numbers: never say "all", "every", "everyone" or "no one" unless the count equals the total; otherwise give the count (for example "57 of 76 elders and infants are at cozy tables, the rest at fine ones"). If any seating wish was not granted, say which one. Do not invent table numbers. Don't describe the outside temperature as pleasant or "just right": below 17C outside, the heaters are what keep people warm."""
 
 
 def host_summary(facts: dict[str, Any]) -> str:
-    r = client().converse(
-        modelId=MODEL_ID,
-        system=[{"text": SUMMARY_SYSTEM}],
-        messages=[{"role": "user", "content": [{"text": json.dumps(facts, ensure_ascii=False)}]}],
-        inferenceConfig={"maxTokens": 300, "temperature": 0.4},
-    )
-    text = "".join(b.get("text", "") for b in r["output"]["message"]["content"]).strip()
-    return plain_text(text)
+    """Nova writes it; then every "all"/"everyone" claim is checked against the scorecards.
+    One retry with the problem spelled out, else a plain factual summary."""
+    note = ""
+    for _ in range(2):
+        r = client().converse(
+            modelId=MODEL_ID,
+            system=[{"text": SUMMARY_SYSTEM}],
+            messages=[{"role": "user", "content": [{"text": json.dumps(facts, ensure_ascii=False) + note}]}],
+            inferenceConfig={"maxTokens": 300, "temperature": 0.3},
+        )
+        text = plain_text("".join(b.get("text", "") for b in r["output"]["message"]["content"]).strip())
+        wrong = overclaims(text, facts.get("scorecards", []))
+        if not wrong:
+            return text
+        note = ("\n\nYour last draft was wrong: " + "; ".join(wrong)
+                + ". Give the exact counts instead of saying all/every/everyone.")
+    return factual_summary(facts)
+
+
+# words that make a claim universal, and which scorecard each topic is checked against
+_UNIVERSAL = re.compile(r"\b(all|every|everyone|everybody|each|no one|nobody|none|fully|entirely)\b", re.I)
+_TOPICS = [
+    ("wishes", re.compile(r"\bwish|request|preference", re.I)),
+    ("warm", re.compile(r"\belder|infant|bab(y|ies)|grandparent|dadi|nani|warm|cozy|cosy|comfortabl", re.I)),
+    ("feuds", re.compile(r"\bfeud|apart|rival|quarrel", re.I)),
+    ("wheelchair", re.compile(r"\bwheelchair", re.I)),
+    ("smoke", re.compile(r"\bsmoke|asthma", re.I)),
+    ("hearing", re.compile(r"\bhearing|\bDJ\b", re.I)),
+    ("seated", re.compile(r"\bseated|has a seat|have a seat|seats? for", re.I)),
+]
+
+
+def overclaims(text: str, cards: list[dict]) -> list[str]:
+    short = {c.get("key") or c.get("what"): c for c in cards}
+    out = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if not _UNIVERSAL.search(sentence):
+            continue
+        for key, rx in _TOPICS:
+            c = short.get(key)
+            if c and rx.search(sentence) and c["value"] < c["of"]:
+                out.append(f"'{sentence.strip()[:80]}' but only {c['value']} of {c['of']} ({c['what']})")
+                break
+        else:
+            if re.search(r"\beveryone|everybody|all (the )?guests", sentence, re.I) and \
+                    any(c["value"] < c["of"] for c in cards if c.get("key") in ("warm", "wishes", "feuds", "smoke")):
+                out.append(f"'{sentence.strip()[:80]}' overstates it")
+    return out
+
+
+def factual_summary(facts: dict[str, Any]) -> str:
+    cards = {c.get("key"): c for c in facts.get("scorecards", [])}
+    parts = []
+    s = cards.get("seated")
+    if s:
+        parts.append(f"{s['value']} of {s['of']} guests have a seat." if s["value"] < s["of"]
+                     else f"All {s['of']} guests have a seat.")
+    w = cards.get("warm")
+    if w and w["of"]:
+        parts.append(f"{w['value']} of {w['of']} elders and babies are at cozy tables"
+                     + (f"; the others are at fine tables, so keep a shawl ready." if w["value"] < w["of"] else "."))
+    f = cards.get("feuds")
+    if f and f["of"]:
+        parts.append(f"{f['value']} of {f['of']} feuds are kept apart.")
+    miss = facts.get("wishesNotGranted") or []
+    k = cards.get("wishes")
+    if k and k["of"]:
+        parts.append(f"{k['value']} of {k['of']} seating wishes granted"
+                     + (f" (not yet: {miss[0]['rule']})." if miss else "."))
+    if facts.get("lateChange"):
+        parts.append(f"Late change handled: {facts['lateChange']}; {facts.get('guestsMoved', 0)} guests moved.")
+    return " ".join(parts)
 
 
 def plain_text(text: str) -> str:
@@ -352,7 +509,7 @@ VENUE_SCHEMA = {
 }
 
 VENUE_SYSTEM = """You read a photo of a hand-drawn or printed wedding lawn layout (the kind a tent house or decorator sketches) and return it as data.
-Coordinates: use the LAWN BOUNDARY rectangle as the frame. x = 0 at its left edge, 1 at its right edge; y = 0 at its top edge, 1 at its bottom edge. Give the CENTRE of each round table. For rectangular things (stage, DJ, buffet, toilets/washroom, paved path/aisle) give x, y of their CENTRE and w, h (their width and height) as fractions of the lawn. Gates are openings in the boundary or labelled entrances: give the point on the boundary. Heaters (sun marks, 'H', 'heater') and angithi/bonfire are points.
+Coordinates: use the LAWN BOUNDARY rectangle as the frame. x = 0 at its left edge, 1 at its right edge; y = 0 at its top edge, 1 at its bottom edge. Give the CENTRE of each round table. For rectangular things (stage, DJ, buffet, toilets/washroom, paved path/aisle) give x, y of their CENTRE and w, h (their width and height) as fractions of the lawn. Gates: list EVERY opening, meaning labelled gates ('MAIN GATE', 'side gate', 'entry'), gaps drawn in the boundary line, and sides written as open (like 'open field' or 'khet'), each as the point on the boundary where it is. Put an open side at the middle of that side. The main gate is often marked with an arrow: give its exact place along the edge, not the nearest corner. Use the label as written. Heaters (sun marks, 'H', 'heater') and angithi/bonfire are points.
 List EVERY table you can see (count carefully, row by row) with its written number as label. Read the lawn size from dimension labels like '56 m' if present."""
 
 

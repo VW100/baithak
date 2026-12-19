@@ -10,6 +10,15 @@ def _next_id(prefix: str, existing: list[str]) -> str:
     return f"{prefix}{n + 1:03d}"
 
 
+NEED_WORDS = {"wheelchair": "a wheelchair", "walker": "a walker", "hearing": "help hearing",
+              "smoke_sensitive": "to stay away from smoke", "cold_sensitive": "a warm seat"}
+
+
+def needs_text(needs: list[str]) -> str:
+    words = [NEED_WORDS.get(n, n.replace("_", " ")) for n in needs]
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words) or "nothing special"
+
+
 def find_guest(event: dict, match: str) -> dict | None:
     """Exact id or name first; a partial name only if it points at exactly one guest."""
     m = str(match or "").strip().lower()
@@ -65,7 +74,7 @@ def apply_change(event: dict, change: dict[str, Any]) -> tuple[dict, str]:
                 g["needs"].remove(n)
         if "age" in up:
             g["age"] = up["age"]
-        return ev, f"Updated {g['name']}: needs now {', '.join(g['needs']) or 'none'}"
+        return ev, f"{g['name']} now needs {needs_text(g['needs'])}"
     if "remove" in change:
         g = find_guest(ev, change["remove"]["match"])
         if not g:

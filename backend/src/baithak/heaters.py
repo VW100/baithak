@@ -50,7 +50,7 @@ def _blocked(venue: dict, x: float, y: float) -> bool:
         elif f["type"] == "angithi" and math.hypot(x - f["x"], y - f["y"]) < 4.0:
             return True
     for t in venue["tables"]:
-        if math.hypot(x - t["x"], y - t["y"]) < 2.6:   # a round table + chairs is ~2.5 m across
+        if math.hypot(x - t["x"], y - t["y"]) < 3.2:   # chairs reach ~2.65 m from a table's centre
             return True
     return False
 

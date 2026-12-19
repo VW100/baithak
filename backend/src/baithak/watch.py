@@ -99,7 +99,7 @@ def check(ev: dict, hours: list[dict], hour: int, assignment: dict[str, str] | N
         out["event"] = ev2
         n = sum(len(x["guests"]) for x in hits)
         out["summary"] = (f"{when} check: " + " ".join(r["text"] for r in reasons)
-                          + (f" {n} guest{'s' if n != 1 else ''} affected, re-seating them." if hits else ""))
+                          + (f" {n} guest{'s' if n != 1 else ''} affected, trying to re-seat them." if hits else ""))
     elif reasons:
         out["text"] = (f"{when}: " + " ".join(r["text"] for r in reasons)
                        + " Nobody vulnerable is affected, so the plan stays.")

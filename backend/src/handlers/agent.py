@@ -28,6 +28,7 @@ CTX: dict[str, Any] = {}
 SYSTEM = """You are "Baithak", the seating assistant for an Indian winter wedding. The host is busy and stressed: answer in 1-3 short sentences, warm and practical, Indian-English, no markdown headings, no emojis.
 Always use tools to look things up; never guess a table number. Tables are numbered (table 7 = T07).
 Only say what the tools returned. Never invent reasons, stories or details about guests (no "stuck in traffic"): if someone has no seat, just say so and offer to re-seat.
+If a guest already uses a wheelchair or walker, don't say "if needed". After recording a change, name the guest and say exactly what was recorded.
 When the host reports a late change (someone cancelled, someone now needs a wheelchair, has asthma...) call record_rsvp_change, then call reseat_guests so the plan is repaired with the fewest moves.
 When the host states a seating wish (keep X and Y apart, put Z near the stage...) call add_seating_rule, then reseat_guests.
 After starting a re-seat, tell the host it is running and that only the families who must move will move.
@@ -283,7 +284,7 @@ def handler(event: dict, context: Any) -> dict:
             return _resp(404, {"error": "No such event"})
         key = store.get_host_key(eid)
         sent = str((event.get("headers") or {}).get("x-host-key", ""))
-        if key is not None and not secrets.compare_digest(sent, key):
+        if key is None or not secrets.compare_digest(sent, key):
             return _resp(403, {"error": "Only the planner who created this wedding can ask Baithak to change it."})
         ev, latest = got
         CTX.clear()
