@@ -5,7 +5,7 @@
 Seating planner for Indian winter weddings. It keeps Dadi warm, keeps the feuding uncles apart, and handles the night itself: the cold creeping in at 11 pm, the smoke changing direction, the WhatsApp RSVPs that keep arriving, and Bauji who needs a wheelchair escort from the gate.
 
 **Live app:** https://baithak-dfbi9s.amplify.app
-**Demo video:** _(link added at submission)_
+**Demo video (2:59):** https://youtu.be/LRVpt5DpO_M
 
 Built for WeMakeDevs × AWS WinterHacks, December 2026.
 
