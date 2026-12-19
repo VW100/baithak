@@ -120,14 +120,14 @@ def evaluate(event: dict, assignment: dict[str, str]) -> dict[str, Any]:
 
     cards = [
         {"key": "seated", "label": "Guests seated", "value": len(seat), "total": total},
-        {"key": "warm", "label": "Elders & infants somewhere cozy (≥17°C)", "value": len(vuln_cozy),
+        {"key": "warm", "label": "Elders, babies & cold-sensitive guests cozy (≥17°C)", "value": len(vuln_cozy),
          "total": len(vulnerable), "extra": f"avg feels-like {avg_feels_v:.1f}°C vs {avg_feels_all:.1f}°C overall"},
         {"key": "feuds", "label": "Feuds kept apart", "value": len(feuds_ok), "total": len(feuds)},
         {"key": "wheelchair", "label": "Wheelchair users on the paved aisle", "value": len(wc_ok), "total": len(wc)},
         {"key": "smoke", "label": "Asthmatic guests out of angithi smoke", "value": len(smoke_ok), "total": len(smoke)},
         {"key": "hearing", "label": "Hearing-aid users away from the DJ", "value": len(hearing_ok), "total": len(hearing)},
         {"key": "wishes", "label": "Seating wishes granted", "value": len(wishes_ok), "total": len(wishes)},
-        {"key": "harmony", "label": "Tables that are all one side", "value": harmony, "total": len(used)},
+        {"key": "harmony", "label": "Tables in use that are all one side", "value": harmony, "total": len(used)},
     ]
     weights = {"seated": 3, "warm": 3, "feuds": 3, "wheelchair": 3, "smoke": 2, "hearing": 1, "wishes": 2,
                "harmony": 1}
