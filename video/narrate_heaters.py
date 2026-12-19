@@ -8,11 +8,11 @@ rec, cur = plan["options"][plan["recommended"]], plan["current"]
 words = {0: "no", 1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine",
          10: "ten", 11: "eleven", 12: "twelve", 13: "thirteen", 14: "fourteen"}
 w = lambda n: words.get(n, str(n))
-lead = "Do we even have enough heaters?"
+lead = "Enough heaters?"
 if rec["n"] < cur["n"]:
     saving = f"{plan['saving']:,}".replace(",", " ") if plan["saving"] < 1000 else f"{w(plan['saving'] // 1000)} thousand"
-    body = (f" Sized for the coldest hour, {w(rec['n'])} in the right spots keep every elder and baby cozy and nobody chilly: "
-            f"{w(cur['n'] - rec['n'])} fewer than the tent house's {w(cur['n'])}, and {saving} rupees saved.")
+    body = (f" Sized for the coldest hour, {w(rec['n'])} in the right spots keep every elder and baby cozy: "
+            f"{w(cur['n'] - rec['n'])} fewer than the tent house's {w(cur['n'])}, {saving} rupees saved.")
 elif rec["n"] > cur["n"]:
     body = (f" The tent house's {w(cur['n'])} leave {cur['chillyGuests']} guests in the cold. "
             f"{w(rec['n']).capitalize()} in the right spots leave nobody chilly.")

@@ -30,7 +30,7 @@ body{background:radial-gradient(1100px 700px at 50% 35%,#1d2752,#0b1020)}
 <div class="logo">${FLAME}<span class="h">Baithak</span></div>
 <div class="tag">Keep Dadi warm. Keep the uncles apart.</div>
 <div class="links"><div><b>Try it</b>baithak-dfbi9s.amplify.app</div><div><b>Code</b>github.com/VW100/baithak</div></div>
-<div class="aws">AWS Amplify · Amazon API Gateway · AWS Lambda · AWS Step Functions · Amazon EventBridge Scheduler · Amazon SNS<br>Amazon DynamoDB · Amazon Bedrock (Amazon Nova) · Strands Agents · AWS SAM</div>
+<div class="aws">AWS Amplify · Amazon API Gateway · AWS Lambda · AWS Step Functions · Amazon EventBridge Scheduler · Amazon SNS<br>Amazon DynamoDB · Amazon Bedrock (Amazon Nova) · Amazon Polly · Amazon CloudWatch · Strands Agents · AWS SAM</div>
 </div><div class="foot">WeMakeDevs × AWS WinterHacks 2026 · Team LUVW</div></body></html>`
 const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1920, height: 1080 } })
 await p.setContent(phones, { waitUntil: 'networkidle' }); await p.waitForTimeout(600)

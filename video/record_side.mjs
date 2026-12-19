@@ -48,7 +48,7 @@ const browser = await chromium.launch()
   for (const [x, y] of [[900, 300], [960, 480], [980, 640], [1000, 800]]) { await p.mouse.move(x, y, { steps: 18 }); await wait(p, 0.9) }
   await wait(p, 1.5)
   const graphSecs = (Date.now() - t1) / 1000
-  await p.goto(`https://ap-southeast-2.console.aws.amazon.com/dynamodbv2/home?region=ap-southeast-2#item-explorer?table=${tableName}`, { waitUntil: 'domcontentloaded' })
+  await p.goto(`https://ap-southeast-2.console.aws.amazon.com/scheduler/home?region=ap-southeast-2#schedules`, { waitUntil: 'domcontentloaded' })
   await p.waitForTimeout(7000)
   for (const [x, y] of [[800, 600], [1000, 640]]) { await p.mouse.move(x, y, { steps: 18 }); await wait(p, 1.0) }
   await wait(p, 2.0)

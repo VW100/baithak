@@ -12,7 +12,7 @@
  {
   "id": "s3",
   "scene": "Seat everyone: Step Functions + three CP-SAT runs",
-  "text": "Seat everyone runs an AWS Step Functions pipeline, where three CP-SAT optimisers race on Lambda. Compared with a hand-made chart, no elder or baby is left out of the warm, and no feud sits too close. Here's why Dadi sits where she does."
+  "text": "Seat everyone runs an AWS Step Functions pipeline, where three CP-SAT optimisers race on Lambda. Unlike a hand-made chart, no elder or baby is left out of the warm, and no feud sits too close. Here's why Dadi sits where she does."
  },
  {
   "id": "s4",
@@ -22,7 +22,7 @@
  {
   "id": "s5",
   "scene": "Night Watch: watch on, 3°C-colder drill at 11 pm",
-  "text": "On the night, Night Watch checks the real forecast every hour with EventBridge Scheduler. Here's a drill: three degrees colder at eleven. The groom's Nani and her baby grandson would lose their cozy table, so just they move, and the host gets an email through SNS."
+  "text": "On the night, Night Watch checks the forecast hourly with EventBridge Scheduler. A drill: three degrees colder at eleven. Four guests who feel the cold most would lose a cozy table. Fourteen people move, Pinky is flagged for a shawl, and the host gets an SNS email."
  },
  {
   "id": "s5b",
@@ -32,7 +32,7 @@
  {
   "id": "s6",
   "scene": "Heater planner",
-  "text": "Do we even have enough heaters? Sized for the coldest hour, four in the right spots keep every elder and baby cozy and nobody chilly: five fewer than the tent house's nine, and ten thousand rupees saved."
+  "text": "Enough heaters? Sized for the coldest hour, five in the right spots keep every elder and baby cozy: four fewer than the tent house's nine, eight thousand rupees saved."
  },
  {
   "id": "s7",
@@ -50,8 +50,18 @@
   "text": "And if someone needs a hand, a volunteer gets the request on their phone."
  },
  {
-  "id": "s9",
-  "scene": "AWS architecture + console + end card",
-  "text": "It all runs on AWS: Amplify, API Gateway and Lambda, Step Functions, EventBridge Scheduler and SNS, DynamoDB, Polly, and Amazon Nova on Bedrock. Baithak: keep Dadi warm, keep the uncles apart."
+  "id": "s9a",
+  "scene": "Step Functions console: a real seating run going green (time-lapse)",
+  "text": "Under the hood: a real seating run, going green in Step Functions."
+ },
+ {
+  "id": "s9b",
+  "scene": "CloudWatch dashboard",
+  "text": "CloudWatch tracks every run, and a whole wedding uses about a hundred rupees of AWS."
+ },
+ {
+  "id": "s9c",
+  "scene": "Architecture diagram, then the end card",
+  "text": "It's all serverless on AWS, from Amplify to Amazon Nova. Baithak: keep Dadi warm, keep the uncles apart."
  }
 ]
