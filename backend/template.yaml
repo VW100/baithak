@@ -354,6 +354,71 @@ Resources:
             Parameters: { outcome: conflicts, conflicts.$: $.score.conflicts }
             End: true
 
+  # One screen for the whole system: how many seatings ran, how long they took,
+  # what Nova was asked, and how the API held up.
+  OpsDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: Baithak
+      DashboardBody: !Sub |
+        {
+          "start": "-PT48H",
+          "periodOverride": "inherit",
+          "widgets": [
+            {"type": "text", "x": 0, "y": 0, "width": 24, "height": 1,
+             "properties": {"markdown": "## Baithak on AWS: seatings, solvers, Amazon Nova and the API", "background": "transparent"}},
+            {"type": "metric", "x": 0, "y": 1, "width": 24, "height": 4,
+             "properties": {"view": "singleValue", "region": "${AWS::Region}", "stat": "Sum", "setPeriodToTimeRange": true, "title": "Last 48 hours: Step Functions, Lambda, Bedrock, API Gateway",
+               "metrics": [
+                 ["AWS/States", "ExecutionsSucceeded", "StateMachineArn", "${SeatingPipeline}", {"label": "Seating runs"}],
+                 ["AWS/Lambda", "Invocations", "FunctionName", "${SolverFunction}", {"label": "CP-SAT solver runs"}],
+                 ["AWS/Bedrock", "Invocations", "ModelId", "${NovaModelId}", {"label": "Amazon Nova calls"}],
+                 ["AWS/ApiGateway", "Count", "ApiId", "${HttpApi}", {"label": "API requests"}],
+                 ["AWS/States", "ExecutionsFailed", "StateMachineArn", "${SeatingPipeline}", {"label": "Failed seating runs"}]
+               ]}},
+            {"type": "metric", "x": 0, "y": 5, "width": 8, "height": 6,
+             "properties": {"view": "timeSeries", "region": "${AWS::Region}", "period": 900, "title": "Seating run, start to finish (seconds)",
+               "metrics": [
+                 [{"expression": "m1/1000", "label": "Average", "id": "e1"}],
+                 [{"expression": "m2/1000", "label": "Slowest", "id": "e2"}],
+                 ["AWS/States", "ExecutionTime", "StateMachineArn", "${SeatingPipeline}", {"id": "m1", "stat": "Average", "visible": false}],
+                 ["AWS/States", "ExecutionTime", "StateMachineArn", "${SeatingPipeline}", {"id": "m2", "stat": "Maximum", "visible": false}]
+               ], "yAxis": {"left": {"min": 0, "label": "Seconds", "showUnits": false}}}},
+            {"type": "metric", "x": 8, "y": 5, "width": 8, "height": 6,
+             "properties": {"view": "timeSeries", "region": "${AWS::Region}", "period": 900, "title": "CP-SAT solvers racing on Lambda",
+               "metrics": [
+                 ["AWS/Lambda", "Invocations", "FunctionName", "${SolverFunction}", {"stat": "Sum", "label": "Solver runs"}],
+                 ["AWS/Lambda", "Duration", "FunctionName", "${SolverFunction}", {"stat": "Average", "label": "Average time (ms)", "yAxis": "right"}]
+               ], "yAxis": {"left": {"min": 0}, "right": {"min": 0}}}},
+            {"type": "metric", "x": 16, "y": 5, "width": 8, "height": 6,
+             "properties": {"view": "timeSeries", "region": "${AWS::Region}", "period": 900, "stat": "Sum", "title": "Amazon Nova 2 Lite tokens",
+               "metrics": [
+                 ["AWS/Bedrock", "InputTokenCount", "ModelId", "${NovaModelId}", {"label": "Tokens in"}],
+                 ["AWS/Bedrock", "OutputTokenCount", "ModelId", "${NovaModelId}", {"label": "Tokens out"}]
+               ], "yAxis": {"left": {"min": 0}}}},
+            {"type": "metric", "x": 0, "y": 11, "width": 8, "height": 6,
+             "properties": {"view": "timeSeries", "region": "${AWS::Region}", "period": 900, "title": "API requests and latency",
+               "metrics": [
+                 ["AWS/ApiGateway", "Count", "ApiId", "${HttpApi}", {"stat": "Sum", "label": "Requests"}],
+                 ["AWS/ApiGateway", "Latency", "ApiId", "${HttpApi}", {"stat": "p90", "label": "p90 latency (ms)", "yAxis": "right"}]
+               ], "yAxis": {"left": {"min": 0}, "right": {"min": 0}}}},
+            {"type": "metric", "x": 8, "y": 11, "width": 8, "height": 6,
+             "properties": {"view": "timeSeries", "region": "${AWS::Region}", "period": 900, "stat": "Average", "title": "Lambda time by function (ms)",
+               "metrics": [
+                 ["AWS/Lambda", "Duration", "FunctionName", "${ApiFunction}", {"label": "API"}],
+                 ["AWS/Lambda", "Duration", "FunctionName", "${PipelineFunction}", {"label": "Pipeline steps"}],
+                 ["AWS/Lambda", "Duration", "FunctionName", "${AgentFunction}", {"label": "Ask Baithak agent"}],
+                 ["AWS/Lambda", "Duration", "FunctionName", "${WatchFunction}", {"label": "Night Watch"}]
+               ], "yAxis": {"left": {"min": 0}}}},
+            {"type": "metric", "x": 16, "y": 11, "width": 8, "height": 6,
+             "properties": {"view": "timeSeries", "region": "${AWS::Region}", "period": 900, "stat": "Sum", "title": "DynamoDB capacity used",
+               "metrics": [
+                 ["AWS/DynamoDB", "ConsumedReadCapacityUnits", "TableName", "${Table}", {"label": "Reads"}],
+                 ["AWS/DynamoDB", "ConsumedWriteCapacityUnits", "TableName", "${Table}", {"label": "Writes"}]
+               ], "yAxis": {"left": {"min": 0}}}}
+          ]
+        }
+
 Outputs:
   ApiUrl:
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}

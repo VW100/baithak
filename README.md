@@ -1,5 +1,7 @@
 # Baithak
 
+[![CI](https://github.com/VW100/baithak/actions/workflows/ci.yml/badge.svg)](https://github.com/VW100/baithak/actions/workflows/ci.yml)
+
 Seating planner for Indian winter weddings. It keeps Dadi warm, keeps the feuding uncles apart, and handles the night itself: the cold creeping in at 11 pm, the smoke changing direction, the WhatsApp RSVPs that keep arriving, and Bauji who needs a wheelchair escort from the gate.
 
 **Live app:** https://baithak-dfbi9s.amplify.app
@@ -79,9 +81,27 @@ There's also a built-in **✦ Tour** in the planner's top bar that points at eac
 | Voice | **Amazon Polly** (Kajal, Indian voice) | Reads a guest's table out loud in Hindi or English |
 | Language and vision | **Amazon Bedrock (Amazon Nova 2 Lite)** | Plain-word rules, WhatsApp texts and screenshots, layout sketches, guest lists, host summaries |
 | Agent | **Strands Agents** on Lambda | "Ask Baithak", with 11 tools |
-| Infra as code | **AWS SAM** | One `template.yaml` for the whole backend |
+| Monitoring | **Amazon CloudWatch** | A `Baithak` dashboard: seating runs, solver runs, Nova calls and tokens, API traffic and latency, DynamoDB use |
+| Infra as code | **AWS SAM** | One `template.yaml` for the whole backend, dashboard included |
 
 The weather comes from Open-Meteo (free, no key).
+
+## What it costs
+
+About **$1.04 (≈ ₹97) for a whole 400-guest wedding**, from the first seating weeks before to the last escort on the night, at Sydney on-demand prices and before any free tier. The heater plan alone saved ₹12,000 in the demo.
+
+| One wedding | AWS cost |
+|---|---|
+| 29,160 API calls, mostly six volunteer phones refreshing every 5 s for 4 hours (API Gateway + Lambda + DynamoDB) | $0.49 |
+| 100 table read-outs in Hindi or English (Polly) | $0.36 |
+| 120 Amazon Nova calls: rules, WhatsApp messages, summaries, a sketch, agent turns (Bedrock) | $0.15 |
+| 13 seating runs: first plan, repairs as RSVPs change, one on the night (Step Functions + CP-SAT on Lambda) | $0.03 |
+| 410 phones loading the app (Amplify) | $0.01 |
+| 20 agent questions, 9 Night Watch checks, 3 emails | under $0.01 |
+
+How much each action uses was measured on the live stack (CloudWatch and Step Functions history, 17–19 Dec): a seating run is 12 state transitions and about 112 GB-seconds of Lambda ($0.002), and a Nova call averages 2,600 tokens in and 160 out ($0.0013). How many of each a wedding needs is my estimate. The model and its numbers are in [`backend/scripts/cost_per_wedding.py`](backend/scripts/cost_per_wedding.py).
+
+The whole AWS bill for building and testing this, 181 seating runs and 331 Nova calls so far, was **$0.59** on 19 Dec (Cost Explorer, before credits). Most of it is Polly reading out the demo video's narration.
 
 ## How the hard parts work
 
