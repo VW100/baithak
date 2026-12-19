@@ -3,6 +3,12 @@
 Base URL: API Gateway HTTP API (`VITE_API_URL` in the frontend). JSON in, JSON out. CORS open.
 IDs: events `ev_xxxxxxxx`, guests `G001…`, households `H001…`, tables `T01…`, rules `R1…`.
 
+**Who can change a wedding.** `POST /events` returns `{id, hostKey}`. Every call that changes the wedding
+(`PUT /events/{id}`, `solve`, `plan`, `weather/plan`, `watch`, `watch/check`, `heaters/apply`, `inbox`,
+`plans/{v}/restore`, `ai/rule`, `ask`) needs that key in the `x-host-key` header, or it gets a 403.
+The frontend keeps the key in the creator's browser. The guests' find-my-seat link, the escort queue
+and the read-only views (`GET /events/{id}`, `seat`, `check`, `heaters/plan`, `plans`, `say`) don't need it.
+
 ## Shapes
 
 ```ts
